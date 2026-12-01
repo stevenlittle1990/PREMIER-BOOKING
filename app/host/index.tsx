@@ -6,11 +6,12 @@ import { FeedCard } from '../../components/Community';
 import { MapEmbed } from '../../components/MapEmbed';
 import { Notifications } from '../../components/Notifications';
 import { TeamCalendar } from '../../components/TeamCalendar';
+import { DateField, GuestField } from '../../components/DateField';
 import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row, Seo, Stat, ViewTabs } from '../../components/ui';
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
-  pendingCommunityCount, approvalQueue,
+  pendingCommunityCount, approvalQueue, updateBooking,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
@@ -55,7 +56,7 @@ export default function HostDashboard() {
 
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
-    ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides & trips'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
+    ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
     ['calendar', 'Calendar'], ['team', 'Team'], ['customers', 'Customers'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
@@ -84,7 +85,9 @@ export default function HostDashboard() {
   );
 }
 
-function Overview({ bookings, assignments, waivers, go, isAdmin }: Ctx) {
+function Overview({ bookings, assignments, waivers, go, isAdmin, listings, people, reload }: Ctx) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const editingRow = editing ? bookings.find((b) => b.id === editing) ?? null : null;
   const today = iso(new Date());
   const week = addDays(today, 7);
   const pending = bookings.filter((b) => b.status === 'requested');
@@ -116,10 +119,108 @@ function Overview({ bookings, assignments, waivers, go, isAdmin }: Ctx) {
         {toApprove ? <Attention text={`${toApprove} community post${toApprove > 1 ? 's or reviews' : ' or review'} waiting for your approval`} onPress={() => go('approvals')} /> : null}
         {!pending.length && !noCrew.length && !declined.length && !unanswered.length && !toApprove ? <P muted>All caught up.</P> : null}
       </Card>
+      <Card style={{ gap: 6 }}>
+        <Eyebrow>Calendar</Eyebrow>
+        <Text role="heading" style={{ fontSize: 24, color: colors.navy }}>Trips, charters and stays</Text>
+        <P muted>Tap a booking on the calendar to see it and make changes: date, time, guests, the guide or crew, notes, or cancel it.</P>
+        <TeamCalendar bookings={bookings} assignments={assignments} people={people} onPick={(b) => setEditing(b.id)} />
+      </Card>
+      {editingRow ? <BookingEditor key={editingRow.id} b={editingRow} listings={listings} people={people} reload={reload}
+        crew={assignments.filter((a) => a.booking_id === editingRow.id)} onClose={() => setEditing(null)} /> : null}
       <Notifications />
     </View>
   );
 }
+
+// Edit one booking from the calendar. Saves straight to the booking; the guide's own calendar updates with it.
+function BookingEditor({ b, listings, people, crew, reload, onClose }: {
+  b: BookingRow; listings: Listing[]; people: Profile[]; crew: Assignment[]; reload: () => void; onClose: () => void;
+}) {
+  const [f, setF] = useState({
+    listing_id: b.listing_id, start_date: b.start_date, end_date: b.end_date, start_time: b.start_time ?? '', guests: b.guests,
+    guest_name: b.guest_name, guest_phone: b.guest_phone ?? '', guest_email: b.guest_email ?? '', notes: b.notes ?? '', host_note: b.host_note ?? '',
+    total: b.total_cents ? String(b.total_cents / 100) : '',
+  });
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
+  const [sureCancel, setSureCancel] = useState(false);
+  const listing = listings.find((l) => l.id === f.listing_id) ?? b.listing;
+  const isTrip = listing?.kind === 'trip';
+  const set = (p: Partial<typeof f>) => { setF({ ...f, ...p }); setMsg(null); };
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') document.getElementById('booking-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+  async function run(label: string, fn: () => Promise<void>, done: string) {
+    setBusy(label); setMsg(null);
+    try { await fn(); setMsg({ tone: 'good', text: done }); reload(); } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); }
+    setBusy('');
+  }
+  const save = () => run('save', async () => {
+    if (!f.start_date) throw new Error('Pick a date.');
+    const end = isTrip ? f.start_date : f.end_date;
+    if (!isTrip && (!end || end <= f.start_date)) throw new Error('Check-out has to be after check-in.');
+    await updateBooking(b.id, {
+      listing_id: f.listing_id, start_date: f.start_date, end_date: end, start_time: f.start_time.trim() || null, guests: f.guests,
+      guest_name: f.guest_name.trim(), guest_phone: f.guest_phone.trim() || null, guest_email: f.guest_email.trim(),
+      notes: f.notes.trim() || null, host_note: f.host_note.trim() || null, total_cents: Math.round((Number(f.total) || 0) * 100),
+    });
+  }, 'Saved.');
+  const sameKind = listings.filter((l) => l.kind === (listing?.kind ?? 'trip'));
+  return (
+    <View nativeID="booking-editor">
+      <Card style={{ gap: 8, borderColor: colors.water, borderWidth: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={{ color: STATUS[b.status].color, fontWeight: '800' }}>{b.status === 'requested' ? 'New inquiry' : STATUS[b.status].label}</Text>
+          <Text style={{ color: colors.water, fontWeight: '700' }} onPress={onClose}>Close</Text>
+        </View>
+        <Text role="heading" style={{ fontSize: 22, color: colors.navy }}>{listing?.title ?? 'Booking'}</Text>
+        <Text style={lbl}>{isTrip ? 'Trip' : 'House'}</Text>
+        <Row gap={8}>{sameKind.map((l) => <Chip key={l.id} label={l.title} active={f.listing_id === l.id} onPress={() => set({ listing_id: l.id })} />)}</Row>
+        <Row gap={10} style={{ flexWrap: 'nowrap', alignItems: 'flex-start', marginTop: 6 }}>
+          <View style={{ flex: 1, minWidth: 0 }}><DateField label={isTrip ? 'Date' : 'Check-in'} value={f.start_date} onChange={(d) => set({ start_date: d })} /></View>
+          {isTrip
+            ? <View style={{ flex: 1, minWidth: 0 }}><Field label="Start time" value={f.start_time} onChangeText={(t) => set({ start_time: t })} placeholder="6:30 AM" /></View>
+            : <View style={{ flex: 1, minWidth: 0 }}><DateField label="Check-out" value={f.end_date} onChange={(d) => set({ end_date: d })} /></View>}
+        </Row>
+        <Row gap={10} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          <View style={{ flex: 1, minWidth: 0 }}><GuestField value={f.guests} onChange={(n) => set({ guests: n ?? 1 })} anyLabel={null} max={40} /></View>
+          <View style={{ flex: 1, minWidth: 0 }}><Field label="Price quoted ($)" keyboardType="decimal-pad" value={f.total} onChangeText={(t) => set({ total: t })} placeholder="Optional" /></View>
+        </Row>
+        <Field label="Guest name" value={f.guest_name} onChangeText={(t) => set({ guest_name: t })} />
+        <Row gap={10} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          <View style={{ flex: 1, minWidth: 0 }}><Field label="Phone" keyboardType="phone-pad" value={f.guest_phone} onChangeText={(t) => set({ guest_phone: t })} /></View>
+          <View style={{ flex: 1, minWidth: 0 }}><Field label="Email" autoCapitalize="none" keyboardType="email-address" value={f.guest_email} onChangeText={(t) => set({ guest_email: t })} /></View>
+        </Row>
+        <Row gap={14}>
+          {f.guest_phone ? <Text style={{ color: colors.water, fontWeight: '700' }} onPress={() => Linking.openURL(`tel:${f.guest_phone}`)}>Call guest</Text> : null}
+          {f.guest_phone ? <Text style={{ color: colors.water, fontWeight: '700' }} onPress={() => Linking.openURL(`sms:${f.guest_phone.replace(/[^0-9+]/g, '')}`)}>Text guest</Text> : null}
+        </Row>
+        <Field label="Guest's notes" value={f.notes} onChangeText={(t) => set({ notes: t })} multiline />
+        <Field label="Your note to the guest" value={f.host_note} onChangeText={(t) => set({ host_note: t })} multiline />
+        {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
+        <Row>
+          <Button title="Save changes" onPress={save} busy={busy === 'save'} />
+          {b.status === 'requested' ? <Button title="Accept" kind="secondary" busy={busy === 'accept'} onPress={() => run('accept', () => decideBooking(b.id, 'accepted', f.host_note), 'Accepted. The guest gets a confirmation.')} /> : null}
+          {b.status === 'requested' ? <Button title="Decline" kind="ghost" busy={busy === 'decline'} onPress={() => run('decline', () => decideBooking(b.id, 'declined', f.host_note), 'Declined.')} /> : null}
+        </Row>
+        {b.status !== 'declined' && b.status !== 'cancelled' ? <CrewBox b={b} crew={crew} people={people} reload={reload} /> : null}
+        {b.status === 'accepted' ? (
+          <View style={{ borderTopWidth: 1, borderTopColor: colors.line, marginTop: 8, paddingTop: 8, gap: 6 }}>
+            <Text style={{ fontWeight: '800', color: colors.navy }}>Cancel this booking</Text>
+            <P muted>{sureCancel ? 'Sure? It comes off the calendar and frees the date. Let the guest know.' : 'Takes it off the calendar and frees up the date.'}</P>
+            <Row>
+              <Button small kind="danger" title={sureCancel ? 'Yes, cancel it' : 'Cancel booking'} busy={busy === 'cancel'}
+                onPress={() => (sureCancel ? run('cancel', () => updateBooking(b.id, { status: 'cancelled' }), 'Cancelled.') : setSureCancel(true))} />
+              {sureCancel ? <Button small kind="ghost" title="Keep it" onPress={() => setSureCancel(false)} /> : null}
+            </Row>
+          </View>
+        ) : null}
+      </Card>
+    </View>
+  );
+}
+
+const lbl = { fontSize: 13, fontWeight: '600' as const, color: colors.muted, textTransform: 'uppercase' as const, letterSpacing: 0.5, marginTop: 4 };
 
 function Attention({ text, onPress }: { text: string; onPress: () => void }) {
   return <Text onPress={onPress} style={{ color: colors.text, paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.line }}>{`→ ${text}`}</Text>;
@@ -248,7 +349,9 @@ function CrewBox({ b, crew, people, reload }: { b: BookingRow; crew: Assignment[
   );
 }
 
-function Calendars({ listings, bookings, assignments, people, isAdmin }: Ctx) {
+function Calendars({ listings, bookings, assignments, people, isAdmin, reload }: Ctx) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const editingRow = editing ? bookings.find((b) => b.id === editing) ?? null : null;
   const [id, setId] = useState('all');
   const [marks, setMarks] = useState<Record<string, DayMark>>({});
   const [error, setError] = useState('');
@@ -271,7 +374,11 @@ function Calendars({ listings, bookings, assignments, people, isAdmin }: Ctx) {
         {listings.map((l) => <Chip key={l.id} label={l.title} active={id === l.id} onPress={() => setId(l.id)} />)}
       </Row>
       {id === 'all' ? (
-        <Card><TeamCalendar bookings={bookings} assignments={assignments} people={people} /></Card>
+        <>
+          <Card><TeamCalendar bookings={bookings} assignments={assignments} people={people} onPick={isAdmin ? (b) => setEditing(b.id) : undefined} /></Card>
+          {editingRow ? <BookingEditor key={editingRow.id} b={editingRow} listings={listings} people={people} reload={reload}
+            crew={assignments.filter((a) => a.booking_id === editingRow.id)} onClose={() => setEditing(null)} /> : null}
+        </>
       ) : (
         <>
           <P muted>Tap a day to block it off (maintenance, personal use, weather) or open it back up.</P>

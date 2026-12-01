@@ -83,6 +83,15 @@ export async function hostBookings(): Promise<(Booking & { listing: Listing | nu
   return (data as never) ?? [];
 }
 
+// Admin edits to a booking from the calendar: dates, time, group size, guest details, notes, status.
+export async function updateBooking(id: string, patch: Partial<Booking>) {
+  const { error } = await supabase!.from('bookings').update(patch).eq('id', id);
+  if (error) {
+    if (error.message.includes('bookings_no_overlap')) throw new Error('Those dates overlap another confirmed booking on the same house or trip.');
+    throw new Error(error.message);
+  }
+}
+
 export async function decideBooking(id: string, status: 'accepted' | 'declined', hostNote?: string) {
   const { data: u } = await supabase!.auth.getUser();
   const { error } = await supabase!.from('bookings')

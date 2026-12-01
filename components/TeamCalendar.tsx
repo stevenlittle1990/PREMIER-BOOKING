@@ -49,7 +49,7 @@ export function TeamCalendar({ bookings, assignments, people, onPick }: {
         {cells.map((d, i) => {
           const items = d ? byDay[d] ?? [] : [];
           return (
-            <Pressable key={i} disabled={!d} onPress={() => d && setDay(d)}
+            <Pressable key={i} disabled={!d} onPress={() => { if (!d) return; setDay(d); const list = byDay[d] ?? []; if (list.length === 1) onPick?.(list[0]); }}
               style={{ width: `${100 / 7}%`, minHeight: 78, padding: 3, borderRightWidth: 1, borderBottomWidth: 1, borderColor: colors.line,
                 backgroundColor: !d ? 'transparent' : d === day ? colors.pending : '#fff' }}>
               {d ? <Text style={{ fontSize: 12, fontWeight: d === today ? '800' : '500', color: d === today ? colors.water : colors.text }}>{Number(d.slice(8))}</Text> : null}
@@ -77,6 +77,7 @@ export function TeamCalendar({ bookings, assignments, people, onPick }: {
       {day ? (
         <View style={{ marginTop: 12, gap: 6 }}>
           <Text style={{ fontWeight: '800', color: colors.navy }}>{niceDate(day)}</Text>
+          {onPick && (byDay[day] ?? []).length > 1 ? <Text style={{ color: colors.muted, fontSize: 13 }}>Tap one to open it and make changes.</Text> : null}
           {(byDay[day] ?? []).length ? (byDay[day] ?? []).map((b) => (
             <Pressable key={b.id} onPress={() => onPick?.(b)} style={{ borderWidth: 1, borderColor: colors.line, borderRadius: radius, padding: 10, backgroundColor: '#fff' }}>
               <Text style={{ fontWeight: '700' }}>{`${b.listing?.title ?? 'Booking'}${b.start_time ? ` · ${b.start_time}` : ''}`}</Text>
