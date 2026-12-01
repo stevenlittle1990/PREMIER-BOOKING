@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Modal, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { approveItem, deletePost, reviewsFor, setHidden, type FeedItem } from '../lib/api';
+import { Image, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { deletePost, moderate, reviewsFor, setHidden, type FeedItem } from '../lib/api';
 import type { Review } from '../lib/types';
 import { catalog } from '../lib/catalog';
 import { listingPath } from '../lib/format';
@@ -168,12 +168,12 @@ export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?
       ) : null}
       <PhotoStrip photos={item.photos} />
       {item.body ? <Text style={{ fontSize: 16, lineHeight: 23, color: colors.text }}>{item.body}</Text> : null}
-      {isAdmin && item.pending ? (
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <View style={{ flex: 1 }}><Button title="Remove" kind="ghost" busy={busy} onPress={() => run(() => setHidden(item.type, item.id, true))} /></View>
-          <View style={{ flex: 2 }}><Button title="Approve" busy={busy} onPress={() => run(() => approveItem(item.type, item.id))} /></View>
+      {item.deny_reason && item.hidden ? (
+        <View style={{ backgroundColor: '#fdecea', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10 }}>
+          <Text style={{ color: '#8f2d22', fontWeight: '700', fontSize: 13 }}>{`Not approved: ${item.deny_reason}`}</Text>
         </View>
       ) : null}
+      {isAdmin && item.pending ? <Decide item={item} onDone={() => onChanged?.()} /> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         {item.hidden ? null : <ShareButton item={item} />}
         {listing ? (
@@ -183,6 +183,48 @@ export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?
         {isAdmin && !item.pending ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => setHidden(item.type, item.id, !item.hidden))}>{item.hidden ? 'Show' : 'Hide'}</Text> : null}
         {mine && !isAdmin ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => deletePost(item.id))}>Delete</Text> : null}
       </View>
+    </View>
+  );
+}
+
+// Approve, or Deny with a short reason that's kept and sent to the person who posted it.
+const REASONS = ['Not appropriate', 'Not from a trip with us', 'Photo is blurry or off-topic', 'Spam or advertising'];
+function Decide({ item, onDone }: { item: FeedItem; onDone: () => void }) {
+  const [denying, setDenying] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async (approve: boolean) => {
+    setBusy(true); setErr('');
+    try { await moderate(item.type, item.id, approve, reason); onDone(); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  if (!denying) {
+    return (
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Button title="Deny" kind="ghost" onPress={() => setDenying(true)} /></View>
+        <View style={{ flex: 2 }}><Button title="Approve" busy={busy} onPress={() => go(true)} /></View>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 }}>
+      <Text style={{ fontWeight: '800', color: colors.navy }}>Why are you denying it?</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {REASONS.map((r) => (
+          <Pressable key={r} onPress={() => setReason(r)} style={{ borderWidth: 1, borderColor: reason === r ? colors.navy : colors.line, backgroundColor: reason === r ? colors.navy : '#fff', borderRadius: 999, paddingVertical: 6, paddingHorizontal: 10 }}>
+            <Text style={{ color: reason === r ? '#fff' : colors.text, fontSize: 13, fontWeight: '600' }}>{r}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <TextInput value={reason} onChangeText={setReason} placeholder="Or write your own reason" placeholderTextColor="#98a3ad" maxLength={300}
+        style={{ borderWidth: 1, borderColor: colors.line, borderRadius: radius, padding: 10, fontSize: 16, color: colors.text, outlineStyle: 'none' } as never} />
+      {err ? <Notice tone="bad">{err}</Notice> : null}
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Button title="Back" kind="ghost" onPress={() => { setDenying(false); setErr(''); }} /></View>
+        <View style={{ flex: 2 }}><Button title="Deny it" kind="danger" busy={busy} disabled={!reason.trim()} onPress={() => go(false)} /></View>
+      </View>
+      <Text style={{ color: colors.muted, fontSize: 13 }}>The reason is saved here and sent to the person who posted it.</Text>
     </View>
   );
 }

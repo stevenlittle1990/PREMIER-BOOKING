@@ -389,8 +389,31 @@ export async function pendingCommunityCount(): Promise<number> {
   return (p.count ?? 0) + (r.count ?? 0);
 }
 
+// Approve, or deny with a reason (kept, and sent to the person who posted it).
+export async function moderate(type: 'post' | 'review', id: string, approve: boolean, reason?: string) {
+  const { error } = await supabase!.rpc('moderate', { p_type: type, p_id: id, p_approve: approve, p_reason: reason ?? null });
+  if (error) throw new Error(error.message);
+  ratingsCache = null;
+}
+
+// The admin Approvals tab: everything waiting, and the latest ones denied with their reasons.
+export async function approvalQueue(): Promise<{ waiting: FeedItem[]; denied: FeedItem[] }> {
+  if (!supabase) return { waiting: [], denied: [] };
+  const [pp, pr, dp, dr] = await Promise.all([
+    supabase.from('posts').select('*').eq('pending', true).order('created_at'),
+    supabase.from('reviews').select('*').eq('pending', true).order('created_at'),
+    supabase.from('posts').select('*').not('deny_reason', 'is', null).order('decided_at', { ascending: false }).limit(20),
+    supabase.from('reviews').select('*').not('deny_reason', 'is', null).order('decided_at', { ascending: false }).limit(20),
+  ]);
+  const tag = (rows: unknown, type: 'post' | 'review') => ((rows ?? []) as (Post & Review)[]).map((x) => ({ type, ...x }) as FeedItem);
+  return {
+    waiting: [...tag(pp.data, 'post'), ...tag(pr.data, 'review')].sort((a, b) => a.created_at.localeCompare(b.created_at)),
+    denied: [...tag(dp.data, 'post'), ...tag(dr.data, 'review')].sort((a, b) => (b.decided_at ?? '').localeCompare(a.decided_at ?? '')).slice(0, 20),
+  };
+}
+
 // Admin approval: show it to everyone.
-export const approveItem = (type: 'post' | 'review', id: string) => setHidden(type, id, false);
+export const approveItem = (type: 'post' | 'review', id: string) => moderate(type, id, true);
 
 // Stars per house and trip, fetched once per visit and shared by every card.
 let ratingsCache: Promise<Record<string, Rating>> | null = null;

@@ -69,11 +69,12 @@ export type Booking = {
 export type Post = {
   id: string; author_id: string; author_name: string; author_badge: string | null; body: string; photos: string[];
   listing_id: string | null; hidden: boolean; pending?: boolean; created_at: string;
+  deny_reason?: string | null; decided_at?: string | null;
 };
 
 export type Review = {
   id: string; listing_id: string; author_name: string; stars: number; body: string; photos: string[]; hidden: boolean; pending?: boolean;
-  created_at: string; updated_at?: string;
+  created_at: string; updated_at?: string; deny_reason?: string | null; decided_at?: string | null;
 };
 
 // Average stars and how many reviews, per house or trip (approved reviews only).

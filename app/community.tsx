@@ -37,7 +37,7 @@ export default function Community() {
       {isAdmin && waiting.length ? (
         <View style={{ gap: 14, maxWidth: 620, width: '100%', alignSelf: 'center', marginBottom: 22 }}>
           <Text role="heading" aria-level={2} style={{ fontSize: 22, color: colors.navy, fontWeight: '800' }}>{`Waiting for approval (${waiting.length})`}</Text>
-          <P muted>Nobody else sees these until you tap Approve. Remove keeps them off the app.</P>
+          <P muted>Nobody else sees these until you tap Approve. Deny asks for a reason and keeps it off the app.</P>
           {waiting.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} me={session?.user.id} isAdmin onChanged={load} />)}
         </View>
       ) : null}

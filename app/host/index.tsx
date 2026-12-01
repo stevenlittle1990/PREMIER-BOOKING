@@ -2,6 +2,7 @@ import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, Platform, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
+import { FeedCard } from '../../components/Community';
 import { MapEmbed } from '../../components/MapEmbed';
 import { Notifications } from '../../components/Notifications';
 import { TeamCalendar } from '../../components/TeamCalendar';
@@ -9,7 +10,7 @@ import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
-  pendingCommunityCount,
+  pendingCommunityCount, approvalQueue,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
@@ -20,7 +21,7 @@ import {
 } from '../../lib/types';
 import { STATUS } from '../account';
 
-type Tab = 'overview' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
+type Tab = 'overview' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
 type BookingRow = Booking & { listing: Listing | null };
 type Ctx = { bookings: BookingRow[]; listings: Listing[]; assignments: Assignment[]; people: Profile[]; waivers: Waiver[]; reload: () => void; isAdmin: boolean; go: (t: Tab) => void };
 
@@ -43,6 +44,9 @@ export default function HostDashboard() {
   }, []);
   useEffect(() => { if (isHost) load(); }, [isHost, load]);
   useEffect(() => { if (isAdmin) team().then((t) => setPeople(t.members)); }, [isAdmin]);
+  const [toApprove, setToApprove] = useState(0);
+  const countApprovals = useCallback(() => { if (isAdmin) pendingCommunityCount().then(setToApprove); }, [isAdmin]);
+  useEffect(countApprovals, [countApprovals]);
 
   if (!hasDatabase) return <Page><H1>Dashboard</H1><Notice>The dashboard opens once the database is connected.</Notice></Page>;
   if (!ready) return <Page><P>Loading…</P></Page>;
@@ -51,7 +55,7 @@ export default function HostDashboard() {
 
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
-    ['overview', 'Overview'], ['houses', 'Houses'], ['trips', 'Fishing guides & trips'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
+    ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides & trips'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
     ['calendar', 'Calendar'], ['team', 'Team'], ['customers', 'Customers'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
@@ -68,6 +72,7 @@ export default function HostDashboard() {
       {tab === 'calendar' ? <Calendars {...ctx} /> : null}
       {tab === 'map' ? <MapTab listings={listings} /> : null}
       {tab === 'listings' ? <Listings listings={listings} /> : null}
+      {tab === 'approvals' && isAdmin ? <Approvals onChange={countApprovals} /> : null}
       {tab === 'houses' ? <Listings listings={listings} kind="stay" /> : null}
       {tab === 'trips' ? <><Listings listings={listings} kind="trip" />{isAdmin ? <Guides people={people} go={setTab} /> : null}</> : null}
       {tab === 'team' && isAdmin ? <Team onChange={() => team().then((t) => setPeople(t.members))} /> : null}
@@ -99,6 +104,7 @@ function Overview({ bookings, assignments, waivers, go, isAdmin }: Ctx) {
         <Stat value={thisWeek.length} label="Coming up this week" onPress={() => go('calendar')} />
         {isAdmin ? <Stat value={noCrew.length} label="Trips with no crew" tone={noCrew.length ? 'warn' : undefined} onPress={() => go('bookings')} /> : null}
         {isAdmin ? <Stat value={noWaiver.length} label="Trips missing a waiver" tone={noWaiver.length ? 'warn' : undefined} onPress={() => go('waivers')} /> : null}
+        {isAdmin ? <Stat value={toApprove} label="Photos and reviews to approve" tone={toApprove ? 'warn' : undefined} onPress={() => go('approvals')} /> : null}
       </Row>
       <Card style={{ gap: 6 }}>
         <Eyebrow>Owner briefing</Eyebrow>
@@ -107,7 +113,7 @@ function Overview({ bookings, assignments, waivers, go, isAdmin }: Ctx) {
         {noCrew.map((b) => <Attention key={`c${b.id}`} text={`Assign a guide: ${b.listing?.title ?? ''}, ${niceDate(b.start_date)}`} onPress={() => go('bookings')} />)}
         {declined.map((a) => <Attention key={`d${a.id}`} text={`A crew member declined ${bookings.find((b) => b.id === a.booking_id)?.listing?.title ?? 'a job'}. Assign someone else.`} onPress={() => go('bookings')} />)}
         {unanswered.length ? <Attention text={`${unanswered.length} job${unanswered.length > 1 ? 's' : ''} waiting on a guide to accept`} onPress={() => go('calendar')} /> : null}
-        {toApprove ? <Attention text={`${toApprove} community post${toApprove > 1 ? 's or reviews' : ' or review'} waiting for your approval`} onPress={() => router.push('/community' as never)} /> : null}
+        {toApprove ? <Attention text={`${toApprove} community post${toApprove > 1 ? 's or reviews' : ' or review'} waiting for your approval`} onPress={() => go('approvals')} /> : null}
         {!pending.length && !noCrew.length && !declined.length && !unanswered.length && !toApprove ? <P muted>All caught up.</P> : null}
       </Card>
       <Notifications />
@@ -294,6 +300,35 @@ function MapTab({ listings }: { listings: Listing[] }) {
         </Card>
       ))}
       {!places.length ? <P muted>Add an address to a house (or a meeting point to a trip) to see it here.</P> : null}
+    </View>
+  );
+}
+
+// Community posts and reviews waiting for an admin, plus the latest ones denied and why.
+function Approvals({ onChange }: { onChange: () => void }) {
+  const [q, setQ] = useState<Awaited<ReturnType<typeof approvalQueue>> | null>(null);
+  const load = useCallback(() => { approvalQueue().then(setQ); onChange(); }, [onChange]);
+  useEffect(() => { approvalQueue().then(setQ); }, []);
+  if (!q) return <P muted>Loading…</P>;
+  return (
+    <View style={{ gap: 14, maxWidth: 620 }}>
+      <P muted>New community photos, posts and trip reviews wait here until you or Jason approve them. Deny asks for a reason, which is kept and sent to the person who posted it.</P>
+      {q.waiting.length ? q.waiting.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} isAdmin onChanged={load} />)
+        : <Card><Text style={{ fontWeight: '700', color: colors.navy }}>All caught up. Nothing waiting.</Text></Card>}
+      {q.denied.length ? (
+        <>
+          <H2>Recently denied</H2>
+          {q.denied.map((it) => (
+            <Card key={`d-${it.type}-${it.id}`} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              {it.photos[0] ? <Image source={{ uri: it.photos[0] }} style={{ width: 56, height: 56, borderRadius: 8, backgroundColor: colors.busy }} /> : null}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontWeight: '700', color: colors.navy }} numberOfLines={1}>{`${it.author_name} · ${it.type === 'post' ? 'post' : `${it.stars}-star review`}`}</Text>
+                <P muted>{`Reason: ${it.deny_reason}${it.decided_at ? ` · ${niceDate(it.decided_at.slice(0, 10))}` : ''}`}</P>
+              </View>
+            </Card>
+          ))}
+        </>
+      ) : null}
     </View>
   );
 }
