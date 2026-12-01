@@ -86,8 +86,6 @@ export default function HostDashboard() {
 }
 
 function Overview({ bookings, assignments, waivers, go, isAdmin, listings, people, reload }: Ctx) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const editingRow = editing ? bookings.find((b) => b.id === editing) ?? null : null;
   const today = iso(new Date());
   const week = addDays(today, 7);
   const pending = bookings.filter((b) => b.status === 'requested');
@@ -123,10 +121,8 @@ function Overview({ bookings, assignments, waivers, go, isAdmin, listings, peopl
         <Eyebrow>Calendar</Eyebrow>
         <Text role="heading" style={{ fontSize: 24, color: colors.navy }}>Trips, charters and stays</Text>
         <P muted>Tap a booking on the calendar to see it and make changes: date, time, guests, the guide or crew, notes, or cancel it.</P>
-        <TeamCalendar bookings={bookings} assignments={assignments} people={people} onPick={(b) => setEditing(b.id)} />
+        <BookingsCalendar bookings={bookings} assignments={assignments} people={people} listings={listings} isAdmin={isAdmin} reload={reload} waivers={waivers} go={go} />
       </Card>
-      {editingRow ? <BookingEditor key={editingRow.id} b={editingRow} listings={listings} people={people} reload={reload}
-        crew={assignments.filter((a) => a.booking_id === editingRow.id)} onClose={() => setEditing(null)} /> : null}
       <Notifications />
     </View>
   );
@@ -349,14 +345,33 @@ function CrewBox({ b, crew, people, reload }: { b: BookingRow; crew: Assignment[
   );
 }
 
-function Calendars({ listings, bookings, assignments, people, isAdmin, reload }: Ctx) {
+// Everything, Lodging or Guides, on one calendar. Tapping a booking opens it to edit (admins).
+function BookingsCalendar({ listings, bookings, assignments, people, isAdmin, reload }: Ctx) {
+  const [show, setShow] = useState<'all' | 'stay' | 'trip'>('all');
   const [editing, setEditing] = useState<string | null>(null);
   const editingRow = editing ? bookings.find((b) => b.id === editing) ?? null : null;
-  const [id, setId] = useState('all');
+  const shown = show === 'all' ? bookings : bookings.filter((b) => b.listing?.kind === show);
+  return (
+    <>
+      <Row gap={8}>
+        <Chip label="Everything" active={show === 'all'} onPress={() => setShow('all')} />
+        <Chip label="Lodging" active={show === 'stay'} onPress={() => setShow('stay')} />
+        <Chip label="Guides" active={show === 'trip'} onPress={() => setShow('trip')} />
+      </Row>
+      <TeamCalendar bookings={shown} assignments={assignments} people={people} onPick={isAdmin ? (b) => setEditing(b.id) : undefined} />
+      {editingRow ? <BookingEditor key={editingRow.id} b={editingRow} listings={listings} people={people} reload={reload}
+        crew={assignments.filter((a) => a.booking_id === editingRow.id)} onClose={() => setEditing(null)} /> : null}
+    </>
+  );
+}
+
+function Calendars(ctx: Ctx) {
+  const { listings, bookings, isAdmin } = ctx;
+  const [id, setId] = useState('');
   const [marks, setMarks] = useState<Record<string, DayMark>>({});
   const [error, setError] = useState('');
   const today = iso(new Date());
-  const load = useCallback(() => { if (id !== 'all') hostCalendar(id, today).then(setMarks); }, [id, today]);
+  const load = useCallback(() => { if (id) hostCalendar(id, today).then(setMarks); }, [id, today]);
   useEffect(load, [load]);
   if (!listings.length) return <P muted>Add a listing first.</P>;
   const dayBookings = bookings.filter((b) => b.listing_id === id && (b.status === 'accepted' || b.status === 'requested') && b.end_date >= today);
@@ -364,33 +379,25 @@ function Calendars({ listings, bookings, assignments, people, isAdmin, reload }:
   async function tap(day: string) {
     setError('');
     const m = marks[day];
-    if (m === 'booked' || m === 'requested') return setError(`${niceDate(day)} has a booking. Handle it under Bookings.`);
+    if (m === 'booked' || m === 'requested') return setError(`${niceDate(day)} has a booking. Tap it on the calendar above to change it.`);
     try { await toggleBlocked(id, day, m !== 'blocked'); load(); } catch (e) { setError((e as Error).message); }
   }
   return (
     <View style={{ gap: 12 }}>
-      <Row gap={8}>
-        <Chip label="Everything" active={id === 'all'} onPress={() => setId('all')} />
-        {listings.map((l) => <Chip key={l.id} label={l.title} active={id === l.id} onPress={() => setId(l.id)} />)}
-      </Row>
-      {id === 'all' ? (
+      <Card style={{ gap: 10 }}><BookingsCalendar {...ctx} /></Card>
+      {!isAdmin ? null : <P muted style={{ fontSize: 13 }}>Guides see their own jobs on their own calendar.</P>}
+      <H2>Block off days</H2>
+      <P muted>For maintenance, personal use or weather. Pick a house or trip, then tap a day to block it or open it back up.</P>
+      <Row gap={8}>{listings.map((l) => <Chip key={l.id} label={l.title} active={id === l.id} onPress={() => setId(id === l.id ? '' : l.id)} />)}</Row>
+      {id ? (
         <>
-          <Card><TeamCalendar bookings={bookings} assignments={assignments} people={people} onPick={isAdmin ? (b) => setEditing(b.id) : undefined} /></Card>
-          {editingRow ? <BookingEditor key={editingRow.id} b={editingRow} listings={listings} people={people} reload={reload}
-            crew={assignments.filter((a) => a.booking_id === editingRow.id)} onClose={() => setEditing(null)} /> : null}
-        </>
-      ) : (
-        <>
-          <P muted>Tap a day to block it off (maintenance, personal use, weather) or open it back up.</P>
           {error ? <Notice tone="bad">{error}</Notice> : null}
           <Card><Calendar busy={marks} onDayPress={tap} months={2} /></Card>
-          <H2>Bookings on this listing</H2>
           {dayBookings.length ? dayBookings.map((b) => (
             <P key={b.id}>{`${STATUS[b.status].label}: ${when(b)} · ${b.guest_name}, ${b.guests} guests`}</P>
-          )) : <P muted>None coming up.</P>}
+          )) : null}
         </>
-      )}
-      {!isAdmin ? null : <P muted style={{ fontSize: 13 }}>Guides see their own jobs on their own calendar.</P>}
+      ) : null}
     </View>
   );
 }
