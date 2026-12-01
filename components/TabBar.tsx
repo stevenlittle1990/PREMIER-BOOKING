@@ -27,7 +27,7 @@ export function TabBar() {
     { href: '/community', label: 'Community', icon: 'images-outline', match: (p) => p.startsWith('/community') || p.startsWith('/post/') || p.startsWith('/review/') },
     ...(isHost ? [guideOnly
       ? { href: '/guide', label: 'My jobs', icon: 'boat-outline', match: (p: string) => p.startsWith('/guide/') || p === '/guide' } as Tab
-      : { href: '/host', label: 'Dashboard', icon: 'grid-outline', match: (p: string) => p.startsWith('/host') || p === '/guide' || p.startsWith('/guide/') } as Tab] : []),
+      : { href: '/host', label: isAdmin ? 'Admin' : 'Dashboard', icon: isAdmin ? 'settings-outline' : 'grid-outline', match: (p: string) => p.startsWith('/host') || p === '/guide' || p.startsWith('/guide/') } as Tab] : []),
     // Signed out, My trips shows Sign in and Create account.
     { href: '/account', label: 'My trips', icon: 'calendar-outline', match: (p) => p.startsWith('/account') || p.startsWith('/waiver') || p.startsWith('/sign-in') },
   ];

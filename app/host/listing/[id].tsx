@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { Button, Card, Chip, Field, H1, Notice, P, Page, Row, Seo } from '../../../components/ui';
-import { allAreas, hostListings, hosts, saveListing, slugify } from '../../../lib/api';
+import { allAreas, hostListings, hosts, removeListing, saveListing, slugify } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { colors } from '../../../lib/theme';
 import { CATEGORY_LABELS, TRIP_CATEGORIES, type Area, type BaySystem, type Category, type Listing, type Profile } from '../../../lib/types';
@@ -18,6 +18,7 @@ export default function EditListing() {
   const isNew = id === 'new';
   const [places, setPlaces] = useState<{ areas: Area[]; bays: BaySystem[] }>({ areas: [], bays: [] });
   const [team, setTeam] = useState<Profile[]>([]);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [l, setL] = useState<Partial<Listing>>({
     kind: kindParam === 'trip' ? 'trip' : 'stay', category: kindParam === 'trip' ? 'fishing' : 'house',
     price_unit: kindParam === 'trip' ? 'trip' : 'night', max_guests: kindParam === 'trip' ? 4 : 6, min_nights: 1, published: false,
@@ -78,7 +79,7 @@ export default function EditListing() {
       };
       delete (payload as Record<string, unknown>).created_at;
       await saveListing(payload);
-      router.replace('/host');
+      router.replace(`/host?tab=${isStay ? 'houses' : 'trips'}` as never);
     } catch (e) {
       setError((e as Error).message.includes('listings_slug_key') ? 'Another listing already uses that name. Change the name a little.' : (e as Error).message);
     }
@@ -187,6 +188,21 @@ export default function EditListing() {
           <Button title="Save" onPress={save} busy={busy} />
           <Button title="Cancel" kind="ghost" onPress={() => router.back()} />
         </Row>
+        {!isNew && isAdmin ? (
+          <Card style={{ marginTop: 24, gap: 8 }}>
+            <Text style={{ fontWeight: '700', fontSize: 16 }}>{`Remove this ${isStay ? 'house' : 'trip'}`}</Text>
+            <P muted>{confirmRemove ? `Sure? ${l.title} comes off the app for good. If it already has bookings, it's hidden instead so the booking history stays.` : 'Takes it off the app. To just pause it, turn off "Live on the site" above instead.'}</P>
+            <Row>
+              <Button title={confirmRemove ? 'Yes, remove it' : 'Remove'} kind="danger" busy={busy} onPress={async () => {
+                if (!confirmRemove) return setConfirmRemove(true);
+                setBusy(true); setError('');
+                try { await removeListing(l.id!); router.replace(`/host?tab=${isStay ? 'houses' : 'trips'}` as never); }
+                catch (e) { setError((e as Error).message); setBusy(false); }
+              }} />
+              {confirmRemove ? <Button title="Keep it" kind="ghost" onPress={() => setConfirmRemove(false)} /> : null}
+            </Row>
+          </Card>
+        ) : null}
       </View>
     </Page>
   );

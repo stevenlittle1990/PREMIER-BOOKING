@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { webData } from '../lib/web';
 import { Link } from 'expo-router';
 import { Linking, Platform, Pressable, Text, View } from 'react-native';
@@ -23,10 +24,10 @@ export function Header() {
   return (
     <View {...webData('oceanbar')} style={{ backgroundColor: colors.navy, paddingTop: native ? insets.top : 0 }}>
       <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 12,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: isAdmin ? 'nowrap' : 'wrap', gap: 12 }}>
         <Link href="/" asChild>
           <Pressable>
-            <View><Logo /></View>
+            <View><Logo size={isAdmin ? 0.78 : undefined} /></View>
           </Pressable>
         </Link>
         {native ? null : <View {...webData('desknav')} style={{ flexDirection: 'row', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -35,11 +36,24 @@ export function Header() {
           <NavLink href="/plan" label="Plan a trip" />
           <NavLink href="/community" label="Community" />
           <NavLink href="/guides" label="Guides" />
-          {isHost && !guideOnly ? <NavLink href="/host" label="Dashboard" /> : null}
+          {isHost && !guideOnly && !isAdmin ? <NavLink href="/host" label="Dashboard" /> : null}
           {guideOnly ? <NavLink href="/guide" label="My jobs" /> : null}
           {session ? <NavLink href="/account" label="My trips" /> : <NavLink href="/sign-in" label="Sign in" />}
         </View>}
-        {native ? null : <View {...webData('phonecall')}><Text style={{ color: '#fff', fontWeight: '700' }} onPress={() => Linking.openURL('tel:3612108494')}>Call</Text></View>}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          {native || isAdmin ? null : <View {...webData('phonecall')}><Text style={{ color: '#fff', fontWeight: '700' }} onPress={() => Linking.openURL('tel:3612108494')}>Call</Text></View>}
+          {isAdmin ? (
+            <View {...webData('adminbtn')}>
+              <Link href="/host" asChild>
+                <Pressable onPress={(e) => { e.preventDefault(); go('/host'); }} accessibilityRole="button" accessibilityLabel="Admin"
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 }}>
+                  <Ionicons name="settings-outline" size={16} color={colors.navy} />
+                  <Text style={{ color: colors.navy, fontWeight: '800', fontSize: 14 }}>Admin</Text>
+                </Pressable>
+              </Link>
+            </View>
+          ) : null}
+        </View>
       </View>
     </View>
   );

@@ -1,6 +1,6 @@
-import { Link, router } from 'expo-router';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Platform, Text, View } from 'react-native';
+import { Image, Linking, Platform, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
 import { MapEmbed } from '../../components/MapEmbed';
 import { Notifications } from '../../components/Notifications';
@@ -20,13 +20,15 @@ import {
 } from '../../lib/types';
 import { STATUS } from '../account';
 
-type Tab = 'overview' | 'bookings' | 'calendar' | 'map' | 'listings' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
+type Tab = 'overview' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
 type BookingRow = Booking & { listing: Listing | null };
 type Ctx = { bookings: BookingRow[]; listings: Listing[]; assignments: Assignment[]; people: Profile[]; waivers: Waiver[]; reload: () => void; isAdmin: boolean; go: (t: Tab) => void };
 
 export default function HostDashboard() {
   const { ready, session, isHost, isAdmin, profile } = useAuth();
+  const { tab: startTab } = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>('overview');
+  useEffect(() => { if (startTab) setTab(startTab as Tab); }, [startTab]);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -49,16 +51,16 @@ export default function HostDashboard() {
 
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
-    ['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['map', 'Map'],
-    ['listings', 'Listings'], ['team', 'Team'], ['customers', 'Customers'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
+    ['overview', 'Overview'], ['houses', 'Houses'], ['trips', 'Fishing guides & trips'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
+    ['calendar', 'Calendar'], ['team', 'Team'], ['customers', 'Customers'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
   return (
     <Page>
       <Seo title="Dashboard" description="Manage bookings, crew, calendars and listings." />
       <ViewTabs current="admin" />
-      <Eyebrow>{isAdmin ? 'Operations' : 'Owner'}</Eyebrow>
-      <H1>{isAdmin ? 'Owner dashboard' : 'My houses'}</H1>
+      <Eyebrow>{isAdmin ? 'Admin' : 'Owner'}</Eyebrow>
+      <H1>{isAdmin ? 'Admin' : 'My houses'}</H1>
       <P muted>{`${profile?.full_name || session.user.email} · ${session.user.email} · ${isAdmin ? 'Administrator' : 'Partner'}`}</P>
       <Row gap={8} style={{ marginVertical: 16 }}>{tabs.map(([k, label]) => <Chip key={k} label={label} active={tab === k} onPress={() => setTab(k)} />)}</Row>
       {tab === 'overview' ? <Overview {...ctx} /> : null}
@@ -66,6 +68,8 @@ export default function HostDashboard() {
       {tab === 'calendar' ? <Calendars {...ctx} /> : null}
       {tab === 'map' ? <MapTab listings={listings} /> : null}
       {tab === 'listings' ? <Listings listings={listings} /> : null}
+      {tab === 'houses' ? <Listings listings={listings} kind="stay" /> : null}
+      {tab === 'trips' ? <><Listings listings={listings} kind="trip" />{isAdmin ? <Guides people={people} go={setTab} /> : null}</> : null}
       {tab === 'team' && isAdmin ? <Team onChange={() => team().then((t) => setPeople(t.members))} /> : null}
       {tab === 'customers' && isAdmin ? <Customers /> : null}
       {tab === 'waivers' && isAdmin ? <Waivers {...ctx} /> : null}
@@ -294,23 +298,53 @@ function MapTab({ listings }: { listings: Listing[] }) {
   );
 }
 
-function Listings({ listings }: { listings: Listing[] }) {
+// Houses or trips: each with its photo, rate and whether it's live, plus Add, Edit and Remove.
+function Listings({ listings, kind }: { listings: Listing[]; kind?: 'stay' | 'trip' }) {
+  const rows = kind ? listings.filter((l) => l.kind === kind) : listings;
+  const noun = kind === 'stay' ? 'house' : 'trip';
   return (
     <View style={{ gap: 10 }}>
       <Row>
-        <Button title="Add a house" href="/host/listing/new?kind=stay" />
-        <Button title="Add a trip" href="/host/listing/new?kind=trip" kind="secondary" />
+        {kind !== 'trip' ? <Button title="Add a house" href="/host/listing/new?kind=stay" /> : null}
+        {kind !== 'stay' ? <Button title="Add a trip" href="/host/listing/new?kind=trip" kind={kind ? 'primary' : 'secondary'} /> : null}
       </Row>
-      {listings.map((l) => (
-        <Card key={l.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <View style={{ flexShrink: 1 }}>
-            <Text style={{ fontSize: 17, fontWeight: '700', color: colors.navy }}>{l.title}</Text>
-            <P muted>{`${CATEGORY_LABELS[l.category]} · ${rateLabel(l)} · ${l.published ? 'Live' : 'Hidden'}`}</P>
+      {kind ? <P muted>{`Tap Edit to change the name, photos, details, pricing and who runs it, or to remove the ${noun}. Rates are only for you; customers always see "Inquire".`}</P> : null}
+      {rows.map((l) => (
+        <Card key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          {l.photos[0]
+            ? <Image source={{ uri: l.photos[0] }} style={{ width: 64, height: 52, borderRadius: 8, backgroundColor: colors.busy }} />
+            : <View style={{ width: 64, height: 52, borderRadius: 8, backgroundColor: colors.busy }} />}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: colors.navy }} numberOfLines={1}>{l.title}</Text>
+            <P muted>{`${rateLabel(l)} · ${l.published ? 'Live' : 'Hidden'}`}</P>
           </View>
           <Button small kind="ghost" title="Edit" href={`/host/listing/${l.id}`} />
         </Card>
       ))}
-      {!listings.length ? <P muted>No listings yet.</P> : null}
+      {!rows.length ? <P muted>{`No ${noun}s yet.`}</P> : null}
+    </View>
+  );
+}
+
+// The fishing guides on the team. Adding and removing people happens on the Team tab.
+function Guides({ people, go }: { people: Profile[]; go: (t: Tab) => void }) {
+  const guides = people.filter((p) => p.team_type === 'guide' && (p.role === 'partner' || p.role === 'admin'));
+  return (
+    <View style={{ gap: 10, marginTop: 10 }}>
+      <H2>Fishing guides</H2>
+      {guides.map((p) => (
+        <Card key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: '#fff', fontWeight: '800' }}>{(p.full_name || p.email || '?').slice(0, 1).toUpperCase()}</Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontSize: 16, fontWeight: '700', color: colors.navy }} numberOfLines={1}>{p.full_name || p.email}</Text>
+            <P muted>{[p.phone, p.role === 'admin' ? 'Admin' : p.worker_type === 'employee' ? 'Employee' : 'Subcontractor'].filter(Boolean).join(' · ')}</P>
+          </View>
+        </Card>
+      ))}
+      {!guides.length ? <P muted>No guides on the team yet.</P> : null}
+      <View style={{ alignSelf: 'flex-start' }}><Button title="Add or remove guides" kind="secondary" onPress={() => go('team')} /></View>
     </View>
   );
 }

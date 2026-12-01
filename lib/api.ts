@@ -73,7 +73,7 @@ export async function cancelBooking(id: string) {
 
 export async function hostListings(): Promise<Listing[]> {
   if (!supabase) return [];
-  const { data } = await supabase.from('listings').select('*').order('kind').order('title');
+  const { data } = await supabase.from('listings').select('*').order('kind').order('created_at');
   return (data as Listing[]) ?? [];
 }
 
@@ -111,6 +111,16 @@ export async function toggleBlocked(listingId: string, day: string, blocked: boo
     : supabase!.from('blocked_dates').delete().eq('listing_id', listingId).eq('day', day);
   const { error } = await q;
   if (error) throw new Error(error.message);
+}
+
+// Remove a house or trip. One with bookings on it can't be deleted (the bookings keep their history), so it's hidden instead.
+export async function removeListing(id: string): Promise<'deleted' | 'hidden'> {
+  const del = await supabase!.from('listings').delete().eq('id', id).select('id');
+  if (!del.error && del.data?.length) return 'deleted';
+  if (del.error && del.error.code !== '23503') throw new Error(del.error.message);
+  const hid = await supabase!.from('listings').update({ published: false, updated_at: new Date().toISOString() }).eq('id', id);
+  if (hid.error) throw new Error(hid.error.message);
+  return 'hidden';
 }
 
 export async function saveListing(l: Partial<Listing> & { id?: string }) {
