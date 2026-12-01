@@ -1,7 +1,7 @@
 import { catalog } from './catalog';
 import { addDays } from './format';
 import { supabase } from './supabase';
-import type { Area, Assignment, BaySystem, Booking, Listing, Notification, Post, Profile, Review, ReviewInfo, TaxForm, Waiver } from './types';
+import type { Area, Assignment, BaySystem, Booking, Listing, Notification, Post, Profile, Rating, Review, ReviewInfo, TaxForm, Waiver } from './types';
 import type { DayMark } from '../components/Calendar';
 
 // Everything that talks to the database lives here. Without a database, reads fall back to the built-in catalog.
@@ -364,8 +364,34 @@ export async function deletePost(id: string) {
 }
 
 export async function setHidden(type: 'post' | 'review', id: string, hidden: boolean) {
-  const { error } = await supabase!.from(type === 'post' ? 'posts' : 'reviews').update({ hidden }).eq('id', id);
+  const { error } = await supabase!.from(type === 'post' ? 'posts' : 'reviews').update({ hidden, pending: false }).eq('id', id);
   if (error) throw error;
+  ratingsCache = null;
+}
+
+// How many posts and reviews are waiting for an admin.
+export async function pendingCommunityCount(): Promise<number> {
+  if (!supabase) return 0;
+  const [p, r] = await Promise.all([
+    supabase.from('posts').select('id', { count: 'exact', head: true }).eq('pending', true),
+    supabase.from('reviews').select('id', { count: 'exact', head: true }).eq('pending', true),
+  ]);
+  return (p.count ?? 0) + (r.count ?? 0);
+}
+
+// Admin approval: show it to everyone.
+export const approveItem = (type: 'post' | 'review', id: string) => setHidden(type, id, false);
+
+// Stars per house and trip, fetched once per visit and shared by every card.
+let ratingsCache: Promise<Record<string, Rating>> | null = null;
+export function ratings(): Promise<Record<string, Rating>> {
+  if (!supabase) return Promise.resolve({});
+  ratingsCache ??= (async () => {
+    const { data, error } = await supabase!.from('listing_ratings').select('*');
+    if (error) { ratingsCache = null; return {}; }
+    return Object.fromEntries(((data ?? []) as Rating[]).map((r) => [r.listing_id, r]));
+  })();
+  return ratingsCache;
 }
 
 export async function reviewsFor(listingId: string): Promise<Review[]> {

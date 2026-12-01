@@ -211,7 +211,7 @@ function Itinerary({ plan, a, onSwap, onRemove }: { plan: Plan; a: Answers; onSw
       {plan.items.map((i) => {
         const boats = boatsNeeded(i.listing, a.guests);
         return (
-          <ItemRow key={i.listing.id} icon={i.listing.category === 'fishing' ? 'fish-outline' : i.listing.category === 'sunset_cruise' ? 'sunny-outline' : i.listing.category === 'bird_watching' ? 'binoculars-outline' : 'boat-outline'}
+          <ItemRow key={i.listing.id} icon={i.listing.category === 'fishing' ? 'fish-outline' : i.listing.category === 'sunset_cruise' ? 'sunny-outline' : i.listing.category === 'hunting' ? 'locate-outline' : 'boat-outline'}
             when={`${dayLabel(a, i.day)}${i.time ? ` · ${i.time}` : ''}`} title={i.listing.title}
             note={boats > 1 ? `${boats} boats for ${a.guests} people` : i.listing.duration_hours ? `About ${i.listing.duration_hours} hours` : undefined}
             onSwap={onSwap ? () => onSwap(i) : undefined} onRemove={onRemove ? () => onRemove(i) : undefined} />

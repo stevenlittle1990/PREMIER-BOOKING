@@ -16,7 +16,7 @@ const ACTIVITIES: { label: string; icon: string; href: string; category?: Catego
   { label: 'Sunset cruise', icon: 'sunny-outline', href: '/search?kind=trip&category=sunset_cruise', category: 'sunset_cruise' },
   { label: 'Beach day', icon: 'umbrella-outline', href: '/search?kind=trip&category=beach_cruise', category: 'beach_cruise' },
   { label: 'Island tour', icon: 'boat-outline', href: '/search?kind=trip&category=island_tour', category: 'island_tour' },
-  { label: 'Bird watching', icon: 'binoculars-outline', href: '/search?kind=trip&category=bird_watching', category: 'bird_watching' },
+  { label: 'Duck hunting', icon: 'locate-outline', href: '/search?kind=trip&category=hunting', category: 'hunting' },
 ];
 
 export default function Home() {

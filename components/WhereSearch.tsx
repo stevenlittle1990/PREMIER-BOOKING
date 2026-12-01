@@ -15,15 +15,15 @@ type Hit = { key: string; icon: string; label: string; sub: string; href: string
 
 const CAT_ICON: Partial<Record<Category, string>> = {
   house: 'home-outline', fishing: 'fish-outline', sunset_cruise: 'sunny-outline', beach_cruise: 'umbrella-outline',
-  island_tour: 'boat-outline', bird_watching: 'binoculars-outline',
+  island_tour: 'boat-outline', hunting: 'locate-outline',
 };
 // Extra words people type that should find a trip type.
 const CAT_WORDS: Partial<Record<Category, string>> = {
-  fishing: 'fish fishing charter guide guided redfish red trout speckled specks flounder drum inshore bay wade wading jetty drift',
+  fishing: 'fish fishing charter guide guided redfish red trout speckled specks flounder drum inshore bay wade wading jetty drift offshore gulf snapper kingfish ling mahi',
   sunset_cruise: 'sunset cruise boat ride evening',
   beach_cruise: 'beach island matagorda shelling swim',
-  island_tour: 'island tour boat ride',
-  bird_watching: 'birds birding whooping cranes wildlife nature',
+  island_tour: 'island bay tour boat ride sightseeing',
+  hunting: 'duck ducks hunt hunting waterfowl blind teal pintail redhead',
   house: 'house home stay lodge rental cabin place to stay sleep',
 };
 
@@ -32,7 +32,7 @@ function build(areas: Area[], bays: BaySystem[], listings: Listing[]): Hit[] {
   const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? '';
   for (const a of areas) hits.push({ key: `a-${a.id}`, icon: 'location-outline', label: a.name, sub: a.region || 'Town', href: `/areas/${a.slug}`, words: `${a.name} ${a.region} ${a.description}`, rank: 0 });
   for (const c of [...new Set(listings.map((l) => l.category))].sort((x, y) => (x === 'house' ? -1 : y === 'house' ? 1 : TRIP_CATEGORIES.indexOf(x) - TRIP_CATEGORIES.indexOf(y)))) {
-    hits.push({ key: `c-${c}`, icon: CAT_ICON[c] ?? 'compass-outline', label: c === 'house' ? 'Places to stay' : `${CATEGORY_LABELS[c]}s`, sub: 'Trip type',
+    hits.push({ key: `c-${c}`, icon: CAT_ICON[c] ?? 'compass-outline', label: c === 'house' ? 'Places to stay' : c === 'hunting' ? 'Duck hunting' : `${CATEGORY_LABELS[c]}s`, sub: 'Trip type',
       href: c === 'house' ? '/search?kind=stay' : `/search?kind=trip&category=${c}`, words: `${CATEGORY_LABELS[c]} ${CAT_WORDS[c] ?? ''}`, rank: 1 });
   }
   for (const b of bays) {

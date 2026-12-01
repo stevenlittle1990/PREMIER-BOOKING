@@ -4,10 +4,11 @@ import { bayById } from '../lib/catalog';
 import { listingPath, priceLabel } from '../lib/format';
 import { colors, radius } from '../lib/theme';
 import { CATEGORY_LABELS, type Listing } from '../lib/types';
+import { RatingBadge } from './Rating';
 
 const TINTS: Record<string, string> = {
   house: '#22566b', fishing: '#1b7896', sunset_cruise: '#2b4f7a', beach_cruise: '#3a8f9a',
-  island_tour: '#2f6f6a', bird_watching: '#4f6f8f', hunting: '#3d5566', other: '#40576b',
+  island_tour: '#2f6f6a', hunting: '#4a5a3c', other: '#40576b',
 };
 
 // Cards use a 5:4 photo, close to how the guides shoot, so a guide's face and the whole fish stay in frame.
@@ -36,9 +37,12 @@ export function ListingCard({ listing }: { listing: Listing }) {
         <View style={{ backgroundColor: '#fff', borderRadius: radius, overflow: 'hidden', borderWidth: 1, borderColor: colors.line }}>
           <Photo listing={listing} />
           <View style={{ padding: 14, gap: 4 }}>
-            <Text style={{ fontSize: 13, color: colors.water, fontWeight: '700' }}>
-              {CATEGORY_LABELS[listing.category]}{bay ? ` · ${bay.name}` : ''}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ flex: 1, fontSize: 13, color: colors.water, fontWeight: '700' }} numberOfLines={1}>
+                {CATEGORY_LABELS[listing.category]}{bay ? ` · ${bay.name}` : ''}
+              </Text>
+              <RatingBadge listingId={listing.id} />
+            </View>
             <Text style={{ fontSize: 18, fontWeight: '700', color: colors.text }}>{listing.title}</Text>
             <Text style={{ fontSize: 14, color: colors.muted }} numberOfLines={2}>{listing.summary}</Text>
             <Text style={{ fontSize: 14, color: colors.muted }}>{facts}</Text>

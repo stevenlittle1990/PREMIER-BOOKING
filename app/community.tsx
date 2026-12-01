@@ -15,6 +15,8 @@ export default function Community() {
   const [items, setItems] = useState<FeedItem[] | null>(null);
   const load = useCallback(() => { communityFeed(60).then(setItems); }, []);
   useEffect(load, [load, session]);
+  const waiting = isAdmin ? (items ?? []).filter((it) => it.pending) : [];
+  const shown = (items ?? []).filter((it) => !(isAdmin && it.pending));
 
   return (
     <Page>
@@ -22,7 +24,7 @@ export default function Community() {
       <Eyebrow>Port O'Connor</Eyebrow>
       <H1>Community</H1>
       <P muted style={{ marginBottom: 14 }}>Catches, sunsets and stories from our guests and guides, plus trip reviews.</P>
-      {!hasDatabase ? <Notice>Posts open once the database is connected.</Notice> : session ? <Composer onPosted={load} /> : (
+      {!hasDatabase ? <Notice>Posts open once the database is connected.</Notice> : session ? <Composer onPosted={load} isAdmin={isAdmin} /> : (
         <View style={{ backgroundColor: '#fff', borderRadius: radius + 4, borderWidth: 1, borderColor: colors.line, padding: 16, gap: 10, marginBottom: 16 }}>
           <Text style={{ fontSize: 17, fontWeight: '800', color: colors.navy }}>Share your photos</Text>
           <P muted>Sign in or create an account to post your catch, your crew or the sunset.</P>
@@ -32,18 +34,25 @@ export default function Community() {
           </View>
         </View>
       )}
-      {items === null ? <P muted>Loading…</P> : items.length === 0 ? (
+      {isAdmin && waiting.length ? (
+        <View style={{ gap: 14, maxWidth: 620, width: '100%', alignSelf: 'center', marginBottom: 22 }}>
+          <Text role="heading" aria-level={2} style={{ fontSize: 22, color: colors.navy, fontWeight: '800' }}>{`Waiting for approval (${waiting.length})`}</Text>
+          <P muted>Nobody else sees these until you tap Approve. Remove keeps them off the app.</P>
+          {waiting.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} me={session?.user.id} isAdmin onChanged={load} />)}
+        </View>
+      ) : null}
+      {items === null ? <P muted>Loading…</P> : shown.length === 0 ? (
         <P muted>Nothing here yet. Be the first to post a photo.</P>
       ) : (
         <View style={{ gap: 14, maxWidth: 620, width: '100%', alignSelf: 'center' }}>
-          {items.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} me={session?.user.id} isAdmin={isAdmin} onChanged={load} />)}
+          {shown.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} me={session?.user.id} isAdmin={isAdmin} onChanged={load} />)}
         </View>
       )}
     </Page>
   );
 }
 
-function Composer({ onPosted }: { onPosted: () => void }) {
+function Composer({ onPosted, isAdmin }: { onPosted: () => void; isAdmin: boolean }) {
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState('');
@@ -51,20 +60,23 @@ function Composer({ onPosted }: { onPosted: () => void }) {
   const [listingId, setListingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
 
   const post = async () => {
     setBusy(true); setError('');
     try {
       const urls = await uploadPhotos(`posts/${session!.user.id}`, photos.map((p) => p.blob));
       await createPost(body, urls, listingId);
-      setBody(''); setPhotos([]); setListingId(null); setOpen(false); onPosted();
+      setBody(''); setPhotos([]); setListingId(null); setOpen(false); setSent(!isAdmin); onPosted();
     } catch (e) { setError((e as Error).message || 'Could not post. Try again.'); }
     setBusy(false);
   };
 
   if (!open) {
     return (
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="button"
+      <>
+      {sent ? <Notice tone="good">Thanks! Your post is in. It shows for everyone as soon as we approve it, usually the same day.</Notice> : null}
+      <Pressable onPress={() => { setOpen(true); setSent(false); }} accessibilityRole="button"
         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: radius + 4, borderWidth: 1, borderColor: colors.line, padding: 14, marginBottom: 16 }}>
         <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.shallows, alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name="camera" size={20} color={colors.water} />
@@ -72,6 +84,7 @@ function Composer({ onPosted }: { onPosted: () => void }) {
         <Text style={{ flex: 1, color: colors.muted, fontSize: 16 }}>Share a photo or a story…</Text>
         <Ionicons name="add-circle" size={28} color={colors.navy} />
       </Pressable>
+      </>
     );
   }
   return (

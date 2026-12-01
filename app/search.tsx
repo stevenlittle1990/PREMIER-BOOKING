@@ -1,9 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { DateField } from '../components/DateField';
+import { DateField, GuestField } from '../components/DateField';
 import { ListingGrid } from '../components/ListingCard';
-import { Chip, Field, H1, P, Page, Row, Seo } from '../components/ui';
+import { Chip, H1, P, Page, Row, Seo } from '../components/ui';
 import { busyDays, liveCatalog } from '../lib/api';
 import { catalog } from '../lib/catalog';
 import { colors } from '../lib/theme';
@@ -21,7 +21,6 @@ export default function Search() {
   useEffect(() => { liveCatalog().then((c) => setData({ ...c, builtAt: catalog.builtAt })); }, []);
 
   const area = data.areas.find((a) => a.slug === q.area);
-  const bays = area ? data.bays.filter((b) => b.area_id === area.id) : data.bays;
   const bay = data.bays.find((b) => b.slug === q.bay && (!area || b.area_id === area.id));
 
   const set = (k: string, v?: string) => {
@@ -53,23 +52,24 @@ export default function Search() {
   return (
     <Page>
       <Seo title={`${heading}${area ? ` in ${area.name}` : ''}`}
-        description="Search houses, fishing guides, cruises and tours by area, bay system, date and group size." path="/search" />
+        description="Search houses, fishing guides, cruises and tours by area, date and group size." path="/search" />
       <H1>{heading}{area ? ` in ${area.name}` : ''}</H1>
 
-      <View style={{ gap: 10, marginBottom: 16 }}>
+      <View style={{ gap: 10, marginBottom: 16, zIndex: 20 }}>
         <ChipRow label="Area">
           <Chip label="Any" active={!q.area} onPress={() => set('area')} />
           {data.areas.map((a) => <Chip key={a.id} label={a.name} active={q.area === a.slug} onPress={() => set('area', a.slug)} />)}
-        </ChipRow>
-        <ChipRow label="Bay">
-          <Chip label="Any" active={!q.bay} onPress={() => set('bay')} />
-          {bays.map((b) => <Chip key={b.id} label={b.name} active={q.bay === b.slug} onPress={() => set('bay', b.slug)} />)}
         </ChipRow>
         <ChipRow label="Type">
           <Chip label="All" active={!q.kind} onPress={() => set('kind')} />
           <Chip label="Stays" active={q.kind === 'stay'} onPress={() => set('kind', 'stay')} />
           <Chip label="Trips" active={q.kind === 'trip'} onPress={() => set('kind', 'trip')} />
         </ChipRow>
+        {bay ? (
+          <View style={{ flexDirection: 'row' }}>
+            <Chip label={`${bay.name}  ✕`} active onPress={() => set('bay')} />
+          </View>
+        ) : null}
         {q.kind === 'trip' ? (
           <ChipRow label="Trip">
             <Chip label="Any" active={!q.category} onPress={() => set('category')} />
@@ -82,14 +82,13 @@ export default function Search() {
             <DateField label="Date" value={q.date ?? ''} onChange={(d) => set('date', d || undefined)} />
           </View>
           <View style={{ flex: 2, minWidth: 0 }}>
-            <Field label="Guests" placeholder="Any" keyboardType="number-pad" key={`g${mounted}`} defaultValue={q.guests ?? ''}
-              onBlur={(e: any) => set('guests', e?.target?.value || undefined)} />
+            <GuestField value={q.guests ? Number(q.guests) : null} onChange={(n) => set('guests', n ? String(n) : undefined)} />
           </View>
         </Row>
       </View>
 
       <P muted style={{ marginBottom: 12 }}>{results.length} {results.length === 1 ? 'result' : 'results'}</P>
-      {results.length ? <ListingGrid listings={results} /> : <P>Nothing matches yet. Try another bay or date.</P>}
+      {results.length ? <ListingGrid listings={results} /> : <P>Nothing matches yet. Try another area or date.</P>}
     </Page>
   );
 }

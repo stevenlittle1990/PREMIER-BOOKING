@@ -10,6 +10,7 @@ import { Calendar, type DayMark } from './Calendar';
 import { InquiryForm } from './InquiryForm';
 import { ListingReviews } from './Community';
 import { Photo } from './ListingCard';
+import { RatingBadge } from './Rating';
 import { Button, Card, Chip, Field, H1, H2, Notice, P, Page, Row, Seo } from './ui';
 
 export function ListingDetail({ slug }: { slug: string }) {
@@ -38,6 +39,7 @@ export function ListingDetail({ slug }: { slug: string }) {
 
       <Text style={{ color: colors.water, fontWeight: '700' }}>{CATEGORY_LABELS[listing.category]}{where ? ` · ${where}` : ''}</Text>
       <H1>{listing.title}</H1>
+      <View style={{ marginTop: -6, marginBottom: 12 }}><RatingBadge listingId={listing.id} size={16} showNew /></View>
       <Gallery listing={listing} />
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 28, marginTop: 20, alignItems: 'flex-start' }}>

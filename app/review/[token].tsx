@@ -38,7 +38,7 @@ export default function WriteReview() {
       const all = [...(info?.review?.photos ?? []), ...fresh].slice(0, 6);
       const id = await submitReview(String(token), { stars, body, photos: all, name });
       const saved = await feedItem(id).catch(() => null);
-      setDone(saved ?? { type: 'review', id, listing_id: '', author_name: name || 'Guest', stars, body, photos: all, hidden: false, created_at: new Date().toISOString() });
+      setDone(saved ?? { type: 'review', id, listing_id: '', author_name: name || 'Guest', stars, body, photos: all, hidden: true, pending: true, created_at: new Date().toISOString() });
     } catch (e) { setError((e as Error).message || 'Could not send. Try again.'); }
     setBusy(false);
   };
@@ -52,8 +52,8 @@ export default function WriteReview() {
       <Page>
         <View style={{ maxWidth: 620, width: '100%', alignSelf: 'center', gap: 14 }}>
           <Eyebrow>Thank you</Eyebrow>
-          <H1>Your review is up</H1>
-          <P muted>Share it with your friends so they know where to fish next time.</P>
+          <H1>{done.pending ? 'Thanks for your review' : 'Your review is up'}</H1>
+          <P muted>{done.pending ? 'We look over every review before it goes up, usually the same day. Once it\'s up, share it with your friends.' : 'Share it with your friends so they know where to fish next time.'}</P>
           <FeedCard item={done} />
           <Button title="See it in Community" kind="secondary" href="/community" />
         </View>

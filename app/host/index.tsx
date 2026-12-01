@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
@@ -9,6 +9,7 @@ import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
+  pendingCommunityCount,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
@@ -85,6 +86,8 @@ function Overview({ bookings, assignments, waivers, go, isAdmin }: Ctx) {
   const unanswered = assignments.filter((a) => a.status === 'pending' && upcoming.some((b) => b.id === a.booking_id));
   const declined = assignments.filter((a) => a.status === 'declined' && upcoming.some((b) => b.id === a.booking_id));
   const noWaiver = trips.filter((b) => !waivers.some((w) => w.booking_id === b.id));
+  const [toApprove, setToApprove] = useState(0);
+  useEffect(() => { if (isAdmin) pendingCommunityCount().then(setToApprove); }, [isAdmin]);
   return (
     <View style={{ gap: 12 }}>
       <Row gap={10}>
@@ -100,7 +103,8 @@ function Overview({ bookings, assignments, waivers, go, isAdmin }: Ctx) {
         {noCrew.map((b) => <Attention key={`c${b.id}`} text={`Assign a guide: ${b.listing?.title ?? ''}, ${niceDate(b.start_date)}`} onPress={() => go('bookings')} />)}
         {declined.map((a) => <Attention key={`d${a.id}`} text={`A crew member declined ${bookings.find((b) => b.id === a.booking_id)?.listing?.title ?? 'a job'}. Assign someone else.`} onPress={() => go('bookings')} />)}
         {unanswered.length ? <Attention text={`${unanswered.length} job${unanswered.length > 1 ? 's' : ''} waiting on a guide to accept`} onPress={() => go('calendar')} /> : null}
-        {!pending.length && !noCrew.length && !declined.length && !unanswered.length ? <P muted>All caught up.</P> : null}
+        {toApprove ? <Attention text={`${toApprove} community post${toApprove > 1 ? 's or reviews' : ' or review'} waiting for your approval`} onPress={() => router.push('/community' as never)} /> : null}
+        {!pending.length && !noCrew.length && !declined.length && !unanswered.length && !toApprove ? <P muted>All caught up.</P> : null}
       </Card>
       <Notifications />
     </View>

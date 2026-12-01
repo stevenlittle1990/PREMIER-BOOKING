@@ -1,6 +1,6 @@
 export type Kind = 'stay' | 'trip';
 export type Category =
-  | 'house' | 'fishing' | 'sunset_cruise' | 'beach_cruise' | 'island_tour' | 'bird_watching' | 'hunting' | 'other';
+  | 'house' | 'fishing' | 'sunset_cruise' | 'beach_cruise' | 'island_tour' | 'hunting' | 'other';
 
 export type Area = { id: string; slug: string; name: string; region: string; description: string; sort: number };
 export type BaySystem = { id: string; area_id: string; slug: string; name: string; description: string };
@@ -68,13 +68,16 @@ export type Booking = {
 
 export type Post = {
   id: string; author_id: string; author_name: string; author_badge: string | null; body: string; photos: string[];
-  listing_id: string | null; hidden: boolean; created_at: string;
+  listing_id: string | null; hidden: boolean; pending?: boolean; created_at: string;
 };
 
 export type Review = {
-  id: string; listing_id: string; author_name: string; stars: number; body: string; photos: string[]; hidden: boolean;
+  id: string; listing_id: string; author_name: string; stars: number; body: string; photos: string[]; hidden: boolean; pending?: boolean;
   created_at: string; updated_at?: string;
 };
+
+// Average stars and how many reviews, per house or trip (approved reviews only).
+export type Rating = { listing_id: string; avg: number; count: number; s5: number; s4: number; s3: number; s2: number; s1: number };
 
 export type ReviewInfo = {
   listing_title: string; listing_slug: string; listing_kind: 'stay' | 'trip'; start_date: string; end_date: string;
@@ -152,13 +155,12 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   house: 'House',
   fishing: 'Fishing trip',
   sunset_cruise: 'Sunset cruise',
-  beach_cruise: 'Beach cruise',
-  island_tour: 'Island tour',
-  bird_watching: 'Bird watching',
-  hunting: 'Hunting',
+  beach_cruise: 'Beach day',
+  island_tour: 'Island and bay tour',
+  hunting: 'Duck hunting',
   other: 'Experience',
 };
 
 export const TRIP_CATEGORIES: Category[] = [
-  'fishing', 'sunset_cruise', 'beach_cruise', 'island_tour', 'bird_watching', 'hunting', 'other',
+  'island_tour', 'sunset_cruise', 'fishing', 'beach_cruise', 'hunting', 'other',
 ];

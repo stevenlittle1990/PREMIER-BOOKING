@@ -2,13 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Modal, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { deletePost, reviewsFor, setHidden, type FeedItem } from '../lib/api';
+import { approveItem, deletePost, reviewsFor, setHidden, type FeedItem } from '../lib/api';
 import type { Review } from '../lib/types';
 import { catalog } from '../lib/catalog';
 import { listingPath } from '../lib/format';
 import { pickImages, shrink } from '../lib/photos';
 import { colors, radius } from '../lib/theme';
-import { Button, Notice } from './ui';
+import { useRating } from './Rating';
+import { Button, Notice, P } from './ui';
 
 const SITE = process.env.EXPO_PUBLIC_SITE_URL || 'https://premier-booking.netlify.app';
 
@@ -144,7 +145,7 @@ export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); onChanged?.(); } finally { setBusy(false); } };
   const badge = item.type === 'post' ? item.author_badge : 'Verified trip';
   return (
-    <View style={{ backgroundColor: '#fff', borderRadius: radius + 4, borderWidth: 1, borderColor: colors.line, padding: 14, gap: 10, overflow: 'hidden', opacity: item.hidden ? 0.55 : 1 }}>
+    <View style={{ backgroundColor: '#fff', borderRadius: radius + 4, borderWidth: 1, borderColor: colors.line, padding: 14, gap: 10, overflow: 'hidden', opacity: item.hidden && !item.pending ? 0.55 : 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{item.author_name.slice(0, 1).toUpperCase()}</Text>
@@ -154,20 +155,32 @@ export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?
             {item.author_name}{badge ? <Text style={{ color: colors.water, fontWeight: '700', fontSize: 13 }}>{`  ${badge}`}</Text> : null}
           </Text>
           <Text style={{ color: colors.muted, fontSize: 13 }} numberOfLines={1}>
-            {timeAgo(item.created_at)}{listing ? ` · ${listing.title}` : ''}{item.hidden ? ' · Hidden' : ''}
+            {timeAgo(item.created_at)}{listing ? ` · ${listing.title}` : ''}{item.pending ? '' : item.hidden ? ' · Hidden' : ''}
           </Text>
         </View>
         {item.type === 'review' ? <Stars value={item.stars} size={16} /> : null}
       </View>
+      {item.pending ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff6df', borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, alignSelf: 'flex-start' }}>
+          <Ionicons name="time-outline" size={16} color="#8a6100" />
+          <Text style={{ color: '#8a6100', fontWeight: '700', fontSize: 13 }}>{isAdmin ? 'Waiting for your approval' : 'Waiting for approval. Only you can see it for now.'}</Text>
+        </View>
+      ) : null}
       <PhotoStrip photos={item.photos} />
       {item.body ? <Text style={{ fontSize: 16, lineHeight: 23, color: colors.text }}>{item.body}</Text> : null}
+      {isAdmin && item.pending ? (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}><Button title="Remove" kind="ghost" busy={busy} onPress={() => run(() => setHidden(item.type, item.id, true))} /></View>
+          <View style={{ flex: 2 }}><Button title="Approve" busy={busy} onPress={() => run(() => approveItem(item.type, item.id))} /></View>
+        </View>
+      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <ShareButton item={item} />
+        {item.hidden ? null : <ShareButton item={item} />}
         {listing ? (
           <Link href={listingPath(listing) as never}><Text style={{ color: colors.water, fontWeight: '700', fontSize: 14 }}>{listing.kind === 'stay' ? 'See the house' : 'See this trip'}</Text></Link>
         ) : null}
         <View style={{ flex: 1 }} />
-        {isAdmin ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => setHidden(item.type, item.id, !item.hidden))}>{item.hidden ? 'Show' : 'Hide'}</Text> : null}
+        {isAdmin && !item.pending ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => setHidden(item.type, item.id, !item.hidden))}>{item.hidden ? 'Show' : 'Hide'}</Text> : null}
         {mine && !isAdmin ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => deletePost(item.id))}>Delete</Text> : null}
       </View>
     </View>
@@ -213,20 +226,39 @@ export function PhotoPicker({ value, onChange, max = 6 }: { value: { blob: Blob;
   );
 }
 
-// Reviews on a trip or house page: average stars and the latest few.
+// Reviews on a house or trip page, laid out like Google: the big average, a bar per star level, then the reviews.
 export function ListingReviews({ listingId }: { listingId: string }) {
   const [rows, setRows] = useState<Review[]>([]);
   const [all, setAll] = useState(false);
+  const rating = useRating(listingId);
   useEffect(() => { reviewsFor(listingId).then(setRows); }, [listingId]);
-  if (!rows.length) return null;
-  const avg = rows.reduce((a, r) => a + r.stars, 0) / rows.length;
+  const count = rating?.count ?? rows.length;
+  const avg = rating?.avg ?? (rows.length ? rows.reduce((a, r) => a + r.stars, 0) / rows.length : 0);
+  const per = (n: number) => (rating ? (rating as never as Record<string, number>)[`s${n}`] : rows.filter((r) => r.stars === n).length);
   return (
     <View style={{ marginTop: 8 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 22, marginBottom: 10 }}>
-        <Text role="heading" aria-level={2} style={{ fontSize: 24, color: colors.navy }}>Reviews</Text>
-        <Stars value={Math.round(avg)} size={18} />
-        <Text style={{ color: colors.muted, fontWeight: '700' }}>{`${avg.toFixed(1)} · ${rows.length} review${rows.length > 1 ? 's' : ''}`}</Text>
-      </View>
+      <Text role="heading" aria-level={2} style={{ fontSize: 24, color: colors.navy, marginTop: 22, marginBottom: 10 }}>Reviews</Text>
+      {count ? (
+        <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center', backgroundColor: '#fff', borderRadius: radius + 4, borderWidth: 1, borderColor: colors.line, padding: 14, marginBottom: 12 }}>
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <Text style={{ fontSize: 44, fontWeight: '800', color: colors.navy, lineHeight: 48 }}>{avg.toFixed(1)}</Text>
+            <Stars value={Math.round(avg)} size={16} />
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{`${count} review${count > 1 ? 's' : ''}`}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 5 }}>
+            {[5, 4, 3, 2, 1].map((n) => (
+              <View key={n} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={{ width: 10, color: colors.muted, fontSize: 13, fontWeight: '700' }}>{n}</Text>
+                <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: '#ece6da', overflow: 'hidden' }}>
+                  <View style={{ width: `${count ? (per(n) / count) * 100 : 0}%` as never, height: 8, backgroundColor: '#e0a526' }} />
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : (
+        <P muted>No reviews yet. Guests get a link to leave stars, a few words and photos after their trip.</P>
+      )}
       <View style={{ gap: 12 }}>
         {(all ? rows : rows.slice(0, 3)).map((r) => <FeedCard key={r.id} item={{ type: 'review', ...r }} />)}
       </View>
