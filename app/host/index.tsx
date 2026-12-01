@@ -1,9 +1,9 @@
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, Linking, Platform, Text, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
 import { FeedCard } from '../../components/Community';
-import { MapEmbed } from '../../components/MapEmbed';
+import { BigMap } from '../../components/BigMap';
 import { Notifications } from '../../components/Notifications';
 import { TeamCalendar } from '../../components/TeamCalendar';
 import { DateField, GuestField } from '../../components/DateField';
@@ -11,11 +11,12 @@ import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
-  pendingCommunityCount, approvalQueue, updateBooking,
+  pendingCommunityCount, approvalQueue, updateBooking, addWaiver, updateWaiver, deleteWaiver,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
 import { hasDatabase } from '../../lib/supabase';
+import { catalog } from '../../lib/catalog';
 import { colors } from '../../lib/theme';
 import {
   CATEGORY_LABELS, TEAM_TYPES, WORKER_TYPES, type Area, type Assignment, type BaySystem, type Booking, type Listing, type Profile, type TaxForm, type Waiver,
@@ -403,19 +404,9 @@ function Calendars(ctx: Ctx) {
 }
 
 function MapTab({ listings }: { listings: Listing[] }) {
-  const places = listings.filter((l) => l.address || l.meeting_point);
-  return (
-    <View style={{ gap: 14 }}>
-      {places.map((l) => (
-        <Card key={l.id} style={{ gap: 6 }}>
-          <Text role="heading" style={{ fontSize: 20, color: colors.navy }}>{l.title}</Text>
-          <P muted>{`${CATEGORY_LABELS[l.category]}${l.published ? '' : ' · hidden'} · ${l.address || `Meet at ${l.meeting_point}`}`}</P>
-          <MapEmbed address={l.address || `${l.meeting_point}, Port O'Connor, TX`} />
-        </Card>
-      ))}
-      {!places.length ? <P muted>Add an address to a house (or a meeting point to a trip) to see it here.</P> : null}
-    </View>
-  );
+  const [places, setPlaces] = useState<{ areas: Area[]; bays: BaySystem[] }>({ areas: catalog.areas, bays: catalog.bays });
+  useEffect(() => { allAreas().then((p) => p.bays.length && setPlaces(p)); }, []);
+  return <BigMap listings={listings} areas={places.areas} bays={places.bays} />;
 }
 
 // Community posts and reviews waiting for an admin, plus the latest ones denied and why.
@@ -582,27 +573,126 @@ function Team({ onChange }: { onChange: () => void }) {
   );
 }
 
-function Waivers({ bookings, waivers }: Ctx) {
+function Waivers({ bookings, waivers, reload, go }: Ctx) {
   const today = iso(new Date());
-  const trips = bookings.filter((b) => b.listing?.kind === 'trip' && (b.status === 'accepted' || b.status === 'requested') && b.end_date >= today);
+  const monthAgo = addDays(today, -30);
+  const trips = bookings.filter((b) => b.listing?.kind === 'trip' && (b.status === 'accepted' || b.status === 'requested') && b.end_date >= monthAgo)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const [adding, setAdding] = useState<string | null>(null); // booking id, or '' to pick one
+  const [editing, setEditing] = useState<string | null>(null);
   const origin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://premier-booking.netlify.app';
   return (
     <View style={{ gap: 10 }}>
-      <P muted>Guests sign from My trips on their phone, or from the link below. Edit the waiver wording under Settings.</P>
+      <Row>
+        <Button title="Add waiver" onPress={() => { setAdding(''); setEditing(null); }} />
+        <Button title="Edit waiver wording" kind="ghost" onPress={() => go('settings')} />
+      </Row>
+      <P muted>Guests sign from My trips on their phone or from their link. Use Add waiver to fill one out for a guest: hand them your phone, or type in one they signed on paper.</P>
+      {adding !== null ? <WaiverForm trips={trips} bookingId={adding} onDone={() => { setAdding(null); reload(); }} onCancel={() => setAdding(null)} /> : null}
       {trips.map((b) => {
         const w = waivers.filter((x) => x.booking_id === b.id);
         return (
-          <Card key={b.id} style={{ gap: 2 }}>
+          <Card key={b.id} style={{ gap: 4 }}>
             <Text style={{ fontWeight: '800', color: w.length ? colors.good : colors.water }}>{w.length ? `Signed (${w.length})` : 'Waiting for signature'}</Text>
             <Text style={{ fontWeight: '700', fontSize: 16 }}>{`${b.guest_name} · ${b.listing?.title ?? ''}`}</Text>
-            <P muted>{when(b)}</P>
-            {w.map((x) => <P key={x.id} muted>{`${x.signer_name}${x.minors ? `, for minors: ${x.minors}` : ''} · ${new Date(x.signed_at).toLocaleDateString()}`}</P>)}
-            {!w.length ? <P muted selectable>{`Send the guest: ${origin}/waiver/${b.id}`}</P> : null}
+            <P muted>{`${when(b)} · ${b.guests} guests`}</P>
+            {w.map((x) => editing === x.id
+              ? <WaiverForm key={x.id} trips={trips} bookingId={b.id} waiver={x} onDone={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} />
+              : (
+                <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 6 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontWeight: '700' }}>{x.signer_name}</Text>
+                    <P muted>{[x.minors ? `For minors: ${x.minors}` : '', new Date(x.signed_at).toLocaleDateString(), x.note || (x.signer_id ? 'Signed on their phone' : ''), x.edited_at ? 'edited' : ''].filter(Boolean).join(' · ')}</P>
+                  </View>
+                  <Button small kind="ghost" title="Edit" onPress={() => { setEditing(x.id); setAdding(null); }} />
+                </View>
+              ))}
+            <Row gap={8} style={{ marginTop: 4 }}>
+              <Button small kind="secondary" title={w.length ? 'Add another signer' : 'Fill out waiver'} onPress={() => { setAdding(b.id); setEditing(null); }} />
+            </Row>
+            {!w.length ? <P muted selectable style={{ fontSize: 13 }}>{`Or send the guest: ${origin}/waiver/${b.id}`}</P> : null}
           </Card>
         );
       })}
       {!trips.length ? <P muted>No upcoming trips.</P> : null}
     </View>
+  );
+}
+
+// Fill out a new waiver for a guest, or fix one that's already signed.
+function WaiverForm({ trips, bookingId, waiver, onDone, onCancel }: {
+  trips: BookingRow[]; bookingId: string; waiver?: Waiver; onDone: () => void; onCancel: () => void;
+}) {
+  const [bid, setBid] = useState(bookingId || trips.find((t) => t.start_date >= iso(new Date()))?.id || trips[0]?.id || '');
+  const b = trips.find((t) => t.id === bid);
+  const [f, setF] = useState({
+    signer_name: waiver?.signer_name ?? (bookingId ? b?.guest_name ?? '' : ''), signer_email: waiver?.signer_email ?? '', signer_phone: waiver?.signer_phone ?? '',
+    minors: waiver?.minors ?? '', note: waiver?.note ?? 'Signed in person on our phone',
+  });
+  const [text, setText] = useState('');
+  const [agree, setAgree] = useState(Boolean(waiver));
+  const [busy, setBusy] = useState(false);
+  const [sure, setSure] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (!waiver) waiverText().then(setText); }, [waiver]);
+  const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
+  async function run(fn: () => Promise<void>) {
+    setBusy(true); setError('');
+    try { await fn(); onDone(); } catch (e) { setError((e as Error).message); setBusy(false); }
+  }
+  const save = () => run(async () => {
+    if (f.signer_name.trim().length < 3) throw new Error('Type the full name of the person signing.');
+    if (waiver) await updateWaiver(waiver.id, f);
+    else {
+      if (!bid) throw new Error('Pick the trip this waiver is for.');
+      await addWaiver({ booking_id: bid, ...f });
+    }
+  });
+  return (
+    <Card style={{ gap: 6, borderColor: colors.water, borderWidth: 2 }}>
+      <Text role="heading" style={{ fontSize: 20, color: colors.navy }}>{waiver ? `Edit ${waiver.signer_name}'s waiver` : 'Fill out a waiver'}</Text>
+      {!waiver && !bookingId ? (
+        <>
+          <Text style={lbl}>Which trip</Text>
+          {trips.length ? (
+            <Row gap={8}>{trips.map((t) => <Chip key={t.id} label={`${t.guest_name} · ${t.listing?.title ?? ''} · ${niceDate(t.start_date)}`} active={bid === t.id}
+              onPress={() => { setBid(t.id); if (!f.signer_name) set({ signer_name: t.guest_name }); }} />)}</Row>
+          ) : <P muted>No trips to add a waiver to yet. Waivers go with a trip booking.</P>}
+        </>
+      ) : <P muted>{b ? `${b.guest_name} · ${b.listing?.title ?? ''} · ${when(b)}` : ''}</P>}
+      {!waiver && text ? (
+        <View style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 8, maxHeight: 220, overflow: 'scroll', padding: 10, backgroundColor: '#fff' } as never}>
+          <Text style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{text}</Text>
+        </View>
+      ) : null}
+      <Field label="Full name of the person signing" value={f.signer_name} onChangeText={(t) => set({ signer_name: t })} autoComplete="name" />
+      <Row gap={10} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1, minWidth: 0 }}><Field label="Phone" keyboardType="phone-pad" value={f.signer_phone} onChangeText={(t) => set({ signer_phone: t })} /></View>
+        <View style={{ flex: 1, minWidth: 0 }}><Field label="Email" autoCapitalize="none" keyboardType="email-address" value={f.signer_email} onChangeText={(t) => set({ signer_email: t })} /></View>
+      </Row>
+      <Field label="Minors they're signing for (names and ages)" value={f.minors} onChangeText={(t) => set({ minors: t })} placeholder="Jake, 12; Emma, 9" />
+      <Text style={lbl}>How it was signed</Text>
+      <Row gap={8}>{['Signed in person on our phone', 'Signed on paper'].map((n) => <Chip key={n} label={n} active={f.note === n} onPress={() => set({ note: n })} />)}</Row>
+      {!waiver ? (
+        <Pressable onPress={() => setAgree(!agree)} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', marginVertical: 6 }}>
+          <View style={{ width: 22, height: 22, borderRadius: 4, borderWidth: 2, borderColor: colors.navy, backgroundColor: agree ? colors.navy : '#fff', alignItems: 'center', justifyContent: 'center' }}>
+            {agree ? <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text> : null}
+          </View>
+          <Text style={{ flex: 1, fontSize: 15, lineHeight: 21 }}>The person signing read this waiver and agreed to it.</Text>
+        </Pressable>
+      ) : null}
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+      <Row>
+        <Button title={waiver ? 'Save changes' : 'Save waiver'} onPress={save} busy={busy} disabled={!agree || (!waiver && !bid)} />
+        <Button title="Cancel" kind="ghost" onPress={onCancel} />
+      </Row>
+      {waiver ? (
+        <Row gap={8}>
+          <Button small kind="danger" title={sure ? 'Yes, delete this waiver' : 'Delete waiver'} onPress={() => (sure ? run(() => deleteWaiver(waiver.id)) : setSure(true))} />
+          {sure ? <Button small kind="ghost" title="Keep it" onPress={() => setSure(false)} /> : null}
+        </Row>
+      ) : null}
+    </Card>
   );
 }
 

@@ -306,7 +306,7 @@ export async function saveSetting(key: string, value: string) {
 
 export async function waiversFor(bookingIds: string[]): Promise<Waiver[]> {
   if (!bookingIds.length) return [];
-  const { data } = await supabase!.from('waivers').select('id, booking_id, signer_id, signer_name, minors, signed_at').in('booking_id', bookingIds);
+  const { data } = await supabase!.from('waivers').select('id, booking_id, signer_id, signer_name, signer_email, signer_phone, minors, note, added_by, edited_at, signed_at').in('booking_id', bookingIds);
   return (data as Waiver[]) ?? [];
 }
 
@@ -315,6 +315,29 @@ export async function signWaiver(bookingId: string, signerName: string, minors: 
   const { error } = await supabase!.from('waivers').insert({
     booking_id: bookingId, signer_id: u.user?.id, signer_name: signerName, signer_email: u.user?.email, minors: minors || null, waiver_text: text,
   });
+  if (error) throw new Error(error.message);
+}
+
+// Admin: add a waiver for a guest (signed in person on this phone, or on paper), fix one, or delete one.
+export type WaiverInput = { booking_id: string; signer_name: string; signer_email?: string; signer_phone?: string; minors?: string; note?: string };
+export async function addWaiver(w: WaiverInput) {
+  const { data: u } = await supabase!.auth.getUser();
+  const text = await waiverText();
+  const { error } = await supabase!.from('waivers').insert({
+    booking_id: w.booking_id, signer_id: null, signer_name: w.signer_name.trim(), signer_email: w.signer_email?.trim() || null,
+    signer_phone: w.signer_phone?.trim() || null, minors: w.minors?.trim() || null, note: w.note?.trim() || null, waiver_text: text, added_by: u.user?.id,
+  });
+  if (error) throw new Error(error.message);
+}
+export async function updateWaiver(id: string, w: Partial<WaiverInput>) {
+  const { error } = await supabase!.from('waivers').update({
+    signer_name: w.signer_name?.trim(), signer_email: w.signer_email?.trim() || null, signer_phone: w.signer_phone?.trim() || null,
+    minors: w.minors?.trim() || null, note: w.note?.trim() || null, edited_at: new Date().toISOString(),
+  }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+export async function deleteWaiver(id: string) {
+  const { error } = await supabase!.from('waivers').delete().eq('id', id);
   if (error) throw new Error(error.message);
 }
 

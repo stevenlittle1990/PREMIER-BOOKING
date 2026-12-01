@@ -148,7 +148,10 @@ export type TaxForm = {
   signed_at: string;
 };
 
-export type Waiver = { id: string; booking_id: string; signer_id: string | null; signer_name: string; minors: string | null; signed_at: string };
+export type Waiver = {
+  id: string; booking_id: string; signer_id: string | null; signer_name: string; minors: string | null; signed_at: string;
+  signer_email?: string | null; signer_phone?: string | null; note?: string | null; added_by?: string | null; edited_at?: string | null;
+};
 
 export type Catalog = { areas: Area[]; bays: BaySystem[]; listings: Listing[]; builtAt: string };
 
