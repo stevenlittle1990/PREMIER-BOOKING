@@ -37,7 +37,7 @@ body { background: ${colors.bg}; }
 [data-herotext][class] { text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35); }
 @media (prefers-reduced-motion: reduce) { [data-slide][class] { animation: none; } [data-slide1][class] { opacity: 1; } }
 [data-searchpill][class] { box-shadow: 0 6px 22px rgba(12, 58, 82, 0.14); }
-[data-tabbar][class] { padding-bottom: max(6px, env(safe-area-inset-bottom)) !important; }
+[data-tabbar][class], [data-stafftabbar][class] { padding-bottom: max(6px, env(safe-area-inset-bottom)) !important; }
 @media (max-width: 760px) { [data-desknav] { display: none !important; } }
 @media (min-width: 761px) { [data-tabbar], [data-phonecall] { display: none !important; } }
 `;

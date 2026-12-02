@@ -1,7 +1,7 @@
 import type Ionicons from '@expo/vector-icons/Ionicons';
 import type { Profile } from './types';
 
-// The staff view's own toolbars: the row of buttons at the top and the bottom tabs.
+// The staff view's bottom bar (swipe across for more), like MHU Fleet.
 // Customers (and staff in the customer view) get the normal Explore / Plan / Community / My trips instead.
 export type StaffLink = { key: string; label: string; href: string; icon: keyof typeof Ionicons.glyphMap; bottom?: boolean };
 

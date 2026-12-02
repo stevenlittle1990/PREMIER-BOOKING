@@ -1,10 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { webData } from '../lib/web';
-import { Link, useGlobalSearchParams, usePathname } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { pendingCommunityCount } from '../lib/api';
-import { activeStaffKey, staffLinks, staffViewName } from '../lib/staffNav';
+import { Link } from 'expo-router';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import { staffViewName } from '../lib/staffNav';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { staffHome, useAuth } from '../lib/auth';
 import { colors, maxWidth } from '../lib/theme';
@@ -40,35 +38,6 @@ function ViewSwitch() {
   );
 }
 
-// The staff view's own row of buttons under the header (scrolls sideways on a phone).
-function StaffToolbar() {
-  const { profile, isAdmin } = useAuth();
-  const path = usePathname();
-  const { tab } = useGlobalSearchParams<{ tab?: string }>();
-  const active = activeStaffKey(path, tab);
-  const [waiting, setWaiting] = useState(0);
-  useEffect(() => { if (isAdmin) pendingCommunityCount().then(setWaiting).catch(() => {}); }, [isAdmin, path]);
-  // Keep the lit button in sight on a phone, where the row scrolls sideways.
-  const bar = useRef<any>(null);
-  return (
-    <ScrollView ref={bar} horizontal showsHorizontalScrollIndicator={false} {...webData('stafftools')}
-      contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }} style={{ width: '100%', maxWidth, alignSelf: 'center' }}>
-      {staffLinks(profile).map((l) => {
-        const on = l.key === active;
-        return (
-          <Pressable key={l.key} onPress={() => go(l.href)} accessibilityRole="link"
-            onLayout={on ? (e) => { const x = e.nativeEvent.layout.x; if (x > 200) bar.current?.scrollTo({ x: x - 60, animated: false }); } : undefined} accessibilityState={{ selected: on }}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingVertical: 8, paddingHorizontal: 13,
-              backgroundColor: on ? '#fff' : 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: on ? '#fff' : 'rgba(255,255,255,0.25)' }}>
-            <Ionicons name={l.icon} size={15} color={on ? colors.navy : '#fff'} />
-            <Text style={{ color: on ? colors.navy : '#fff', fontWeight: '700', fontSize: 14 }}>{l.key === 'approvals' && waiting ? `${l.label} (${waiting})` : l.label}</Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
-  );
-}
-
 export function Header() {
   const { session, staff, mode, profile } = useAuth();
   const staffView = staff && mode === 'staff';
@@ -94,7 +63,6 @@ export function Header() {
           {staff ? <ViewSwitch /> : null}
         </View>
       </View>
-      {staffView ? <StaffToolbar /> : null}
     </View>
   );
 }
