@@ -1,6 +1,6 @@
 import { Slot, Stack } from 'expo-router';
 import { Platform } from 'react-native';
-import { AuthProvider, PasswordGate } from '../lib/auth';
+import { AuthProvider, PasswordGate, ViewModeSync } from '../lib/auth';
 import { colors, fonts, FONT_CSS } from '../lib/theme';
 
 // Site-wide fonts (web). Headings use the serif, everything else the sans, like pocpremierlodge.com.
@@ -61,6 +61,7 @@ export default function RootLayout() {
       {/* Web shows one screen at a time (no stacked cards): stacked pages are what froze and blacked out the phone app. */}
       {Platform.OS === 'web' ? <Slot /> : <Stack screenOptions={{ headerShown: false, animation: 'none' }} />}
       <PasswordGate />
+      <ViewModeSync />
     </AuthProvider>
   );
 }

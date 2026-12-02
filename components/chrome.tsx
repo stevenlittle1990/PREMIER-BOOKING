@@ -1,9 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { webData } from '../lib/web';
-import { Link } from 'expo-router';
-import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import { Link, useGlobalSearchParams, usePathname } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { pendingCommunityCount } from '../lib/api';
+import { activeStaffKey, staffLinks, staffViewName } from '../lib/staffNav';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '../lib/auth';
+import { staffHome, useAuth } from '../lib/auth';
 import { colors, maxWidth } from '../lib/theme';
 import { Logo } from './Logo';
 import { go } from './TabBar';
@@ -16,45 +19,82 @@ function NavLink({ href, label }: { href: string; label: string }) {
   );
 }
 
+// Admin | Customer switch for staff. Flipping it changes the whole app: top toolbar, bottom tabs and what every page shows.
+function ViewSwitch() {
+  const { mode, setMode, profile } = useAuth();
+  const opts: ['staff' | 'customer', string][] = [['staff', staffViewName(profile)], ['customer', 'Customer']];
+  return (
+    <View {...webData('viewswitch')} accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: 999, padding: 3 }}>
+      {opts.map(([m, label]) => {
+        const on = mode === m;
+        return (
+          <Pressable key={m} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={m === 'staff' ? `${label} view` : 'Customer view'}
+            onPress={() => { if (on) return; setMode(m); go(m === 'staff' ? staffHome(profile) : '/'); }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: on ? '#fff' : 'transparent', borderRadius: 999, paddingVertical: 6, paddingHorizontal: 11 }}>
+            <Ionicons name={m === 'customer' ? 'person-outline' : profile?.role === 'admin' ? 'settings-outline' : profile?.team_type === 'house_owner' ? 'home-outline' : 'boat-outline'} size={14} color={on ? colors.navy : '#fff'} />
+            <Text style={{ color: on ? colors.navy : '#fff', fontWeight: '800', fontSize: 13 }}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// The staff view's own row of buttons under the header (scrolls sideways on a phone).
+function StaffToolbar() {
+  const { profile, isAdmin } = useAuth();
+  const path = usePathname();
+  const { tab } = useGlobalSearchParams<{ tab?: string }>();
+  const active = activeStaffKey(path, tab);
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => { if (isAdmin) pendingCommunityCount().then(setWaiting).catch(() => {}); }, [isAdmin, path]);
+  // Keep the lit button in sight on a phone, where the row scrolls sideways.
+  const bar = useRef<any>(null);
+  return (
+    <ScrollView ref={bar} horizontal showsHorizontalScrollIndicator={false} {...webData('stafftools')}
+      contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }} style={{ width: '100%', maxWidth, alignSelf: 'center' }}>
+      {staffLinks(profile).map((l) => {
+        const on = l.key === active;
+        return (
+          <Pressable key={l.key} onPress={() => go(l.href)} accessibilityRole="link"
+            onLayout={on ? (e) => { const x = e.nativeEvent.layout.x; if (x > 200) bar.current?.scrollTo({ x: x - 60, animated: false }); } : undefined} accessibilityState={{ selected: on }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingVertical: 8, paddingHorizontal: 13,
+              backgroundColor: on ? '#fff' : 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: on ? '#fff' : 'rgba(255,255,255,0.25)' }}>
+            <Ionicons name={l.icon} size={15} color={on ? colors.navy : '#fff'} />
+            <Text style={{ color: on ? colors.navy : '#fff', fontWeight: '700', fontSize: 14 }}>{l.key === 'approvals' && waiting ? `${l.label} (${waiting})` : l.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 export function Header() {
-  const { session, isHost, isAdmin, profile } = useAuth();
-  const guideOnly = isHost && !isAdmin && profile?.team_type !== 'house_owner';
+  const { session, staff, mode, profile } = useAuth();
+  const staffView = staff && mode === 'staff';
   const insets = useSafeAreaInsets();
   const native = Platform.OS !== 'web';
   return (
     <View {...webData('oceanbar')} style={{ backgroundColor: colors.navy, paddingTop: native ? insets.top : 0 }}>
       <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 12,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: isAdmin ? 'nowrap' : 'wrap', gap: 12 }}>
-        <Link href="/" asChild>
-          <Pressable>
-            <View><Logo size={isAdmin ? 0.78 : undefined} /></View>
-          </Pressable>
-        </Link>
-        {native ? null : <View {...webData('desknav')} style={{ flexDirection: 'row', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: staff ? 'nowrap' : 'wrap', gap: 10 }}>
+        <Pressable onPress={() => go(staffView ? staffHome(profile) : '/')} accessibilityRole="link" accessibilityLabel="Premier Booking home" style={{ flexShrink: 1 }}>
+          <View><Logo size={staff ? 0.7 : undefined} /></View>
+        </Pressable>
+        {native || staffView ? null : <View {...webData('desknav')} style={{ flexDirection: 'row', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
           <NavLink href="/search?kind=stay" label="Stays" />
           <NavLink href="/search?kind=trip" label="Trips" />
           <NavLink href="/plan" label="Plan a trip" />
           <NavLink href="/community" label="Community" />
           <NavLink href="/guides" label="Guides" />
-          {isHost && !guideOnly && !isAdmin ? <NavLink href="/host" label="Dashboard" /> : null}
-          {guideOnly ? <NavLink href="/guide" label="My jobs" /> : null}
           {session ? <NavLink href="/account" label="My trips" /> : <NavLink href="/sign-in" label="Sign in" />}
         </View>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          {native || isAdmin ? null : <View {...webData('phonecall')}><Text style={{ color: '#fff', fontWeight: '700' }} onPress={() => Linking.openURL('tel:3612108494')}>Call</Text></View>}
-          {isAdmin ? (
-            <View {...webData('adminbtn')}>
-              <Link href="/host" asChild>
-                <Pressable onPress={(e) => { e.preventDefault(); go('/host'); }} accessibilityRole="button" accessibilityLabel="Admin"
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 }}>
-                  <Ionicons name="settings-outline" size={16} color={colors.navy} />
-                  <Text style={{ color: colors.navy, fontWeight: '800', fontSize: 14 }}>Admin</Text>
-                </Pressable>
-              </Link>
-            </View>
-          ) : null}
+          {native || staff ? null : <View {...webData('phonecall')}><Text style={{ color: '#fff', fontWeight: '700' }} onPress={() => Linking.openURL('tel:3612108494')}>Call</Text></View>}
+          {staff ? <ViewSwitch /> : null}
         </View>
       </View>
+      {staffView ? <StaffToolbar /> : null}
     </View>
   );
 }

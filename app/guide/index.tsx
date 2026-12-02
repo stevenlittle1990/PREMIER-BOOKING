@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
 import { Notifications } from '../../components/Notifications';
-import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, P, Page, Row, Seo, Stat, ViewTabs } from '../../components/ui';
+import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, P, Page, Row, Seo, Stat } from '../../components/ui';
 import { jobsFor, myTaxForm, profileById, respondJob, team, waiversFor, type JobRow } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, niceDate } from '../../lib/format';
@@ -66,7 +66,6 @@ export default function GuideDashboard() {
   return (
     <Page>
       <Seo title="My jobs" description="Jobs, calendar and paperwork for guides and crew." />
-      <ViewTabs current="guide" />
       <Eyebrow>{preview ? 'Admin preview' : who?.team_type ? TEAM_TYPES[who.team_type] : 'Team'}</Eyebrow>
       <H1>{preview ? `${who?.full_name || who?.email || 'Team member'}'s jobs` : 'My jobs'}</H1>
       {isAdmin ? (

@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Link, router, usePathname } from 'expo-router';
+import { Link, router, useGlobalSearchParams, usePathname } from 'expo-router';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../lib/auth';
 import { colors } from '../lib/theme';
 import { webData } from '../lib/web';
+import { activeStaffKey, staffLinks } from '../lib/staffNav';
 
 type Tab = { href: string; label: string; icon: keyof typeof Ionicons.glyphMap; match: (p: string) => boolean };
 
@@ -17,20 +18,21 @@ export function go(href: string) {
 
 // Thumb-reach navigation for phones (always on in the iPhone/Android app; on the web only on narrow screens).
 export function TabBar() {
-  const { isHost, isAdmin, profile } = useAuth();
+  const { staff, mode, profile } = useAuth();
   const path = usePathname();
+  const { tab } = useGlobalSearchParams<{ tab?: string }>();
   const insets = useSafeAreaInsets();
-  const guideOnly = isHost && !isAdmin && profile?.team_type !== 'house_owner';
-  const tabs: Tab[] = [
-    { href: '/', label: 'Explore', icon: 'compass-outline', match: (p) => p === '/' || p.startsWith('/stays') || p.startsWith('/trips') || p.startsWith('/areas') || p.startsWith('/search') },
-    { href: '/plan', label: 'Plan', icon: 'sparkles-outline', match: (p) => p.startsWith('/plan') },
-    { href: '/community', label: 'Community', icon: 'images-outline', match: (p) => p.startsWith('/community') || p.startsWith('/post/') || p.startsWith('/review/') },
-    ...(isHost ? [guideOnly
-      ? { href: '/guide', label: 'My jobs', icon: 'boat-outline', match: (p: string) => p.startsWith('/guide/') || p === '/guide' } as Tab
-      : { href: '/host', label: isAdmin ? 'Admin' : 'Dashboard', icon: isAdmin ? 'settings-outline' : 'grid-outline', match: (p: string) => p.startsWith('/host') || p === '/guide' || p.startsWith('/guide/') } as Tab] : []),
-    // Signed out, My trips shows Sign in and Create account.
-    { href: '/account', label: 'My trips', icon: 'calendar-outline', match: (p) => p.startsWith('/account') || p.startsWith('/waiver') || p.startsWith('/sign-in') },
-  ];
+  // Staff view: its own bottom tabs. Customer view (and customers): Explore, Plan, Community, My trips.
+  const active = activeStaffKey(path, tab);
+  const tabs: Tab[] = staff && mode === 'staff'
+    ? staffLinks(profile).filter((l) => l.bottom).map((l) => ({ href: l.href, label: l.key === 'customers' ? 'Customers' : l.label, icon: l.icon, match: () => l.key === active }))
+    : [
+      { href: '/', label: 'Explore', icon: 'compass-outline', match: (p) => p === '/' || p.startsWith('/stays') || p.startsWith('/trips') || p.startsWith('/areas') || p.startsWith('/search') },
+      { href: '/plan', label: 'Plan', icon: 'sparkles-outline', match: (p) => p.startsWith('/plan') },
+      { href: '/community', label: 'Community', icon: 'images-outline', match: (p) => p.startsWith('/community') || p.startsWith('/post/') || p.startsWith('/review/') },
+      // Signed out, My trips shows Sign in and Create account.
+      { href: '/account', label: 'My trips', icon: 'calendar-outline', match: (p) => p.startsWith('/account') || p.startsWith('/waiver') || p.startsWith('/sign-in') },
+    ];
   return (
     <View {...webData('tabbar')} style={{ flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: colors.line,
       paddingBottom: Math.max(insets.bottom, 6), paddingTop: 6 }}>

@@ -7,7 +7,7 @@ import { BigMap } from '../../components/BigMap';
 import { Notifications } from '../../components/Notifications';
 import { TeamCalendar } from '../../components/TeamCalendar';
 import { DateField, GuestField } from '../../components/DateField';
-import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row, Seo, Stat, ViewTabs } from '../../components/ui';
+import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row, Seo, Stat } from '../../components/ui';
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
@@ -29,9 +29,10 @@ type Ctx = { bookings: BookingRow[]; listings: Listing[]; assignments: Assignmen
 
 export default function HostDashboard() {
   const { ready, session, isHost, isAdmin, profile } = useAuth();
-  const { tab: startTab } = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<Tab>('overview');
-  useEffect(() => { if (startTab) setTab(startTab as Tab); }, [startTab]);
+  // The tab lives in the address (?tab=) so the toolbar at the top and the bottom tabs can open it and light up.
+  const { tab: urlTab } = useLocalSearchParams<{ tab?: string }>();
+  const tab = (urlTab || 'overview') as Tab;
+  const setTab = useCallback((t: Tab) => router.setParams({ tab: t }), []);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -64,11 +65,9 @@ export default function HostDashboard() {
   return (
     <Page>
       <Seo title="Dashboard" description="Manage bookings, crew, calendars and listings." />
-      <ViewTabs current="admin" />
-      <Eyebrow>{isAdmin ? 'Admin' : 'Owner'}</Eyebrow>
-      <H1>{isAdmin ? 'Admin' : 'My houses'}</H1>
-      <P muted>{`${profile?.full_name || session.user.email} · ${session.user.email} · ${isAdmin ? 'Administrator' : 'Partner'}`}</P>
-      <Row gap={8} style={{ marginVertical: 16 }}>{tabs.map(([k, label]) => <Chip key={k} label={label} active={tab === k} onPress={() => setTab(k)} />)}</Row>
+      <Eyebrow>{`${isAdmin ? 'Admin' : 'Owner'} · ${profile?.full_name || session.user.email}`}</Eyebrow>
+      <H1>{(tabs.find(([k]) => k === tab)?.[1] ?? 'Overview').replace(/ \(\d+\)$/, '')}</H1>
+      <View style={{ height: 8 }} />
       {tab === 'overview' ? <Overview {...ctx} /> : null}
       {tab === 'bookings' ? <Requests {...ctx} /> : null}
       {tab === 'calendar' ? <Calendars {...ctx} /> : null}

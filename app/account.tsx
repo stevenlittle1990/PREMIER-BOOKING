@@ -2,7 +2,7 @@ import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { Notifications } from '../components/Notifications';
-import { Button, Card, Eyebrow, Field, H1, H2, Notice, P, Page, Row, Seo, ViewTabs } from '../components/ui';
+import { Button, Card, Eyebrow, Field, H1, H2, Notice, P, Page, Row, Seo } from '../components/ui';
 import { cancelBooking, myBookings, saveMyProfile, waiversFor } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { listingPath, money, niceDate } from '../lib/format';
@@ -40,7 +40,6 @@ export default function Account() {
   return (
     <Page>
       <Seo title="My trips" description="Your bookings." />
-      <ViewTabs current="customer" />
       <Eyebrow>Customer</Eyebrow>
       <H1>My trips</H1>
       <P muted>{profile?.full_name ? `${profile.full_name} · ` : ''}{session.user.email}</P>
