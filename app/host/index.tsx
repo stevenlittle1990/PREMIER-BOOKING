@@ -11,7 +11,7 @@ import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
-  pendingCommunityCount, approvalQueue, updateBooking, addWaiver, updateWaiver, deleteWaiver, guestContacts, uploadPhotos, type GuestContact,
+  pendingCommunityCount, approvalQueue, updateBooking, addWaiver, updateWaiver, deleteWaiver, guestContacts, uploadPhotos, type GuestContact, addedCustomers, saveAddedCustomer, removeAddedCustomer, type AddedCustomer,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
@@ -868,10 +868,51 @@ function MessageAll({ onClose }: { onClose?: () => void }) {
   );
 }
 
+// Add someone who called in (name and phone is enough), or fix their details.
+function AddCustomerForm({ customer, onDone, onCancel }: { customer?: AddedCustomer; onDone: () => void; onCancel: () => void }) {
+  const [f, setF] = useState({ name: customer?.name ?? '', phone: customer?.phone ?? '', email: customer?.email ?? '', notes: customer?.notes ?? '',
+    marketing_sms: customer?.marketing_sms ?? false, marketing_email: customer?.marketing_email ?? false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sure, setSure] = useState(false);
+  const set = (k: keyof typeof f) => (v: string | boolean) => setF({ ...f, [k]: v });
+  async function save() {
+    setBusy(true); setError('');
+    try { await saveAddedCustomer({ id: customer?.id, ...f }); onDone(); } catch (e) { setError((e as Error).message); setBusy(false); }
+  }
+  async function remove() {
+    if (!customer) return;
+    setBusy(true);
+    try { await removeAddedCustomer(customer.id); onDone(); } catch (e) { setError((e as Error).message); setBusy(false); }
+  }
+  return (
+    <Card style={{ gap: 4, borderColor: colors.water, borderWidth: 1.5 }}>
+      <Text style={{ fontWeight: '800', fontSize: 18, color: colors.navy }}>{customer ? 'Edit customer' : 'Add a customer'}</Text>
+      <P muted style={{ fontSize: 14 }}>For people who call in. A name and phone number is enough.</P>
+      <Field label="Name" value={f.name} onChangeText={set('name')} placeholder="First and last name" />
+      <Field label="Phone" value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" placeholder="361-555-1234" />
+      <Field label="Email (optional)" value={f.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" placeholder="name@example.com" />
+      <Field label="Notes (optional)" value={f.notes} onChangeText={set('notes')} multiline placeholder="Called about a weekend in March, group of 6" style={{ minHeight: 70 }} />
+      <OptIn label="They said OK to texts about specials" value={f.marketing_sms} onChange={set('marketing_sms')} />
+      <OptIn label="They said OK to emails about specials" value={f.marketing_email} onChange={set('marketing_email')} />
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+      <Row style={{ marginTop: 4 }}>
+        <Button title={customer ? 'Save' : 'Add customer'} onPress={save} busy={busy} disabled={f.name.trim().length < 1 || (!f.phone.trim() && !f.email.trim())} />
+        <Button title="Cancel" kind="ghost" onPress={onCancel} />
+      </Row>
+      {customer ? (sure
+        ? <Row style={{ marginTop: 6 }}><Button small kind="danger" title={`Yes, remove ${customer.name}`} onPress={remove} busy={busy} /><Button small kind="ghost" title="Keep" onPress={() => setSure(false)} /></Row>
+        : <View style={{ alignSelf: 'flex-start', marginTop: 6 }}><Button small kind="ghost" title="Remove from list" onPress={() => setSure(true)} /></View>) : null}
+    </Card>
+  );
+}
+
 // Under a customer in the list: their trips and stays, and the waivers signed for each, with fill out and edit.
-function CustomerTrips({ id, email, bookings, waivers, reload }: { id: string | null; email: string | null; bookings: BookingRow[]; waivers: Waiver[]; reload: () => void }) {
+function CustomerTrips({ id, email, phone, bookings, waivers, reload }: { id: string | null; email: string | null; phone?: string | null; bookings: BookingRow[]; waivers: Waiver[]; reload: () => void }) {
   const em = (email ?? '').toLowerCase();
-  const mine = bookings.filter((b) => (id && b.guest_id === id) || (em && (b.guest_email ?? '').toLowerCase() === em))
+  const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').slice(-10);
+  const ph = digits(phone);
+  const mine = bookings.filter((b) => (id && b.guest_id === id) || (em && (b.guest_email ?? '').toLowerCase() === em) || (ph.length === 10 && digits(b.guest_phone) === ph))
     .sort((a, b) => b.start_date.localeCompare(a.start_date));
   const trips = mine.filter((b) => b.listing?.kind === 'trip');
   const [adding, setAdding] = useState<string | null>(null);
@@ -915,14 +956,19 @@ function Customers({ bookings, waivers, reload }: Ctx) {
   const [extra, setExtra] = useState<GuestContact[]>([]);
   const [filter, setFilter] = useState<'all' | 'email' | 'sms'>('all');
   const [composing, setComposing] = useState(false);
-  useEffect(() => { customers().then((r) => setRows(r.filter((p) => p.role === 'guest'))); guestContacts().then(setExtra); }, []);
-  // One list: customers with an account, then people who booked as a guest (no account).
+  const [added, setAdded] = useState<AddedCustomer[]>([]);
+  const [form, setForm] = useState<AddedCustomer | 'new' | null>(null);
+  const loadAdded = useCallback(() => { addedCustomers().then(setAdded); }, []);
+  useEffect(() => { customers().then((r) => setRows(r.filter((p) => p.role === 'guest'))); guestContacts().then(setExtra); loadAdded(); }, [loadAdded]);
+  // One list: people you added (callers), customers with an account, then people who booked as a guest (no account).
   const known = new Set(rows.map((p) => (p.email ?? '').toLowerCase()));
   const all = [
+    ...added.map((c) => ({ key: `a-${c.id}`, name: c.name, email: c.email, phone: c.phone, city: null as string | null,
+      mEmail: c.marketing_email, mSms: c.marketing_sms, joined: c.created_at, last: null as string | null, account: false, added: c })),
     ...rows.map((p) => ({ key: p.id, name: p.full_name || p.email || 'Customer', email: p.email, phone: p.phone, city: p.home_city,
-      mEmail: p.marketing_email, mSms: p.marketing_sms, joined: p.created_at, last: p.last_booking_at, account: true })),
+      mEmail: p.marketing_email, mSms: p.marketing_sms, joined: p.created_at, last: p.last_booking_at, account: true, added: null })),
     ...extra.filter((c) => !known.has(c.email.toLowerCase())).map((c) => ({ key: `g-${c.email}`, name: c.name || c.email, email: c.email, phone: c.phone, city: null,
-      mEmail: c.marketing_email, mSms: c.marketing_sms, joined: c.updated_at, last: null, account: false })),
+      mEmail: c.marketing_email, mSms: c.marketing_sms, joined: c.updated_at, last: null, account: false, added: null })),
   ];
   const shown = all.filter((p) => filter === 'all' || (filter === 'email' ? p.mEmail : p.mSms));
   function download() {
@@ -930,7 +976,7 @@ function Customers({ bookings, waivers, reload }: Ctx) {
     const head = ['Name', 'Email', 'Phone', 'Home city', 'Emails OK', 'Texts OK', 'Account', 'Joined', 'Last booking'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [head, ...shown.map((p) => [p.name, p.email, p.phone, p.city, p.mEmail ? 'yes' : 'no', p.mSms ? 'yes' : 'no',
-      p.account ? 'yes' : 'guest checkout', p.joined?.slice(0, 10), p.last?.slice(0, 10)])].map((r) => r.map(q).join(',')).join('\n');
+      p.account ? 'yes' : p.added ? 'added by admin' : 'guest checkout', p.joined?.slice(0, 10), p.last?.slice(0, 10)])].map((r) => r.map(q).join(',')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a.download = `premier-booking-customers-${filter}.csv`;
@@ -940,8 +986,12 @@ function Customers({ bookings, waivers, reload }: Ctx) {
     <View style={{ gap: 10 }}>
       <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <H2>{`Customers (${all.length})`}</H2>
-        {!composing ? <Button title="Message all" onPress={() => setComposing(true)} /> : null}
+        <Row gap={8}>
+          <Button title="Add customer" kind="secondary" onPress={() => setForm('new')} />
+          {!composing ? <Button title="Message all" onPress={() => setComposing(true)} /> : null}
+        </Row>
       </Row>
+      {form === 'new' ? <AddCustomerForm onDone={() => { setForm(null); loadAdded(); }} onCancel={() => setForm(null)} /> : null}
       {composing ? <MessageAll onClose={() => setComposing(false)} /> : null}
       <Row gap={8} style={{ flexWrap: 'wrap' }}>
         <Chip label={`All (${all.length})`} active={filter === 'all'} onPress={() => setFilter('all')} />
@@ -961,8 +1011,12 @@ function Customers({ bookings, waivers, reload }: Ctx) {
             {p.phone ? <Pressable onPress={() => Linking.openURL(`sms:${p.phone}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Text</Text></Pressable> : null}
             {p.email ? <Pressable onPress={() => Linking.openURL(`mailto:${p.email}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Email</Text></Pressable> : null}
           </Row>
-          <P muted style={{ fontSize: 13 }}>{`${p.mEmail ? 'Emails OK' : 'No deal emails'} · ${p.mSms ? 'Texts OK' : 'No deal texts'}${p.account ? '' : ' · booked as a guest'}${p.last ? ` · last request ${p.last.slice(0, 10)}` : ''}`}</P>
-          {open === p.key ? <CustomerTrips id={p.account ? p.key : null} email={p.email} bookings={bookings} waivers={waivers} reload={reload} /> : null}
+          {p.added?.notes ? <P style={{ fontSize: 14 }}>{p.added.notes}</P> : null}
+          <P muted style={{ fontSize: 13 }}>{`${p.mEmail ? 'Emails OK' : 'No deal emails'} · ${p.mSms ? 'Texts OK' : 'No deal texts'}${p.account ? '' : p.added ? ' · added by you' : ' · booked as a guest'}${p.last ? ` · last request ${p.last.slice(0, 10)}` : ''}`}</P>
+          {p.added && form !== null && form !== 'new' && form.id === p.added.id
+            ? <AddCustomerForm customer={p.added} onDone={() => { setForm(null); loadAdded(); }} onCancel={() => setForm(null)} />
+            : p.added ? <View style={{ alignSelf: 'flex-start' }}><Button small kind="ghost" title="Edit" onPress={() => setForm(p.added)} /></View> : null}
+          {open === p.key ? <CustomerTrips id={p.account ? p.key : null} email={p.email} phone={p.phone} bookings={bookings} waivers={waivers} reload={reload} /> : null}
         </Card>
       ))}
       {!shown.length ? <P muted>{all.length ? 'No one in this group.' : 'No customers yet. Everyone who makes an account or books shows up here.'}</P> : null}

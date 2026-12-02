@@ -58,6 +58,24 @@ export async function customers(): Promise<Profile[]> {
 
 // People who booked or asked without making an account (admin only).
 export type GuestContact = { email: string; name: string | null; phone: string | null; marketing_email: boolean; marketing_sms: boolean; updated_at: string };
+// Customers the admin added by hand (people who called in). Name and phone is enough.
+export type AddedCustomer = { id: string; name: string; phone: string | null; email: string | null; notes: string | null; marketing_sms: boolean; marketing_email: boolean; consent_at: string | null; created_at: string };
+export async function addedCustomers(): Promise<AddedCustomer[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('customer_contacts').select('*').order('created_at', { ascending: false });
+  return error ? [] : ((data as AddedCustomer[]) ?? []);
+}
+export async function saveAddedCustomer(c: { id?: string; name: string; phone: string; email: string; notes: string; marketing_sms: boolean; marketing_email: boolean }) {
+  const row = { name: c.name.trim(), phone: c.phone.trim() || null, email: c.email.trim().toLowerCase() || null, notes: c.notes.trim() || null,
+    marketing_sms: c.marketing_sms, marketing_email: c.marketing_email, consent_at: c.marketing_sms || c.marketing_email ? new Date().toISOString() : null, updated_at: new Date().toISOString() };
+  const { error } = c.id ? await supabase!.from('customer_contacts').update(row).eq('id', c.id) : await supabase!.from('customer_contacts').insert(row);
+  if (error) throw new Error(error.message);
+}
+export async function removeAddedCustomer(id: string) {
+  const { error } = await supabase!.from('customer_contacts').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
 export async function guestContacts(): Promise<GuestContact[]> {
   if (!supabase) return [];
   const { data, error } = await supabase.from('guest_contacts').select('*').order('updated_at', { ascending: false });
