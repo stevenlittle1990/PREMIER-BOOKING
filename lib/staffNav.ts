@@ -8,21 +8,14 @@ export type StaffLink = { key: string; label: string; href: string; icon: keyof 
 const host = (tab: string) => `/host?tab=${tab}`;
 
 export function staffLinks(p: Profile | null): StaffLink[] {
+  // Steven 2026-12-01: just these. Waivers live under each customer; the rest are linked from Overview.
   if (p?.role === 'admin') return [
-    { key: 'overview', label: 'Overview', href: host('overview'), icon: 'grid-outline', bottom: true },
-    { key: 'approvals', label: 'Approvals', href: host('approvals'), icon: 'checkmark-done-outline', bottom: true },
-    { key: 'bookings', label: 'Bookings', href: host('bookings'), icon: 'clipboard-outline', bottom: true },
-    { key: 'calendar', label: 'Calendar', href: host('calendar'), icon: 'calendar-outline', bottom: true },
-    { key: 'customers', label: 'Customer list', href: host('customers'), icon: 'people-outline', bottom: true },
+    { key: 'overview', label: 'Overview', href: host('overview'), icon: 'grid-outline' },
+    { key: 'calendar', label: 'Calendar', href: host('calendar'), icon: 'calendar-outline' },
+    { key: 'email', label: 'Email', href: host('email'), icon: 'mail-outline' },
+    { key: 'customers', label: 'Customer list', href: host('customers'), icon: 'people-outline' },
     { key: 'houses', label: 'Houses', href: host('houses'), icon: 'home-outline' },
     { key: 'trips', label: 'Fishing guides', href: host('trips'), icon: 'boat-outline' },
-    { key: 'team', label: 'Team', href: host('team'), icon: 'person-add-outline' },
-    { key: 'map', label: 'Map', href: host('map'), icon: 'map-outline' },
-    { key: 'waivers', label: 'Waivers', href: host('waivers'), icon: 'document-text-outline' },
-    { key: 'community', label: 'Community', href: '/community', icon: 'images-outline' },
-    { key: 'guide', label: 'Guide view', href: '/guide', icon: 'fish-outline' },
-    { key: 'areas', label: 'Areas', href: host('areas'), icon: 'location-outline' },
-    { key: 'settings', label: 'Settings', href: host('settings'), icon: 'settings-outline' },
   ];
   if (p?.team_type === 'house_owner') return [
     { key: 'overview', label: 'Overview', href: host('overview'), icon: 'grid-outline', bottom: true },

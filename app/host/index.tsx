@@ -23,7 +23,7 @@ import {
 } from '../../lib/types';
 import { STATUS } from '../account';
 
-type Tab = 'overview' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
+type Tab = 'overview' | 'email' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
 type BookingRow = Booking & { listing: Listing | null };
 type Ctx = { bookings: BookingRow[]; listings: Listing[]; assignments: Assignment[]; people: Profile[]; waivers: Waiver[]; reload: () => void; isAdmin: boolean; go: (t: Tab) => void };
 
@@ -59,7 +59,7 @@ export default function HostDashboard() {
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
     ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
-    ['calendar', 'Calendar'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
+    ['calendar', 'Calendar'], ['email', 'Email'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
   return (
@@ -77,7 +77,8 @@ export default function HostDashboard() {
       {tab === 'houses' ? <Listings listings={listings} kind="stay" /> : null}
       {tab === 'trips' ? <><Listings listings={listings} kind="trip" />{isAdmin ? <Guides people={people} go={setTab} /> : null}</> : null}
       {tab === 'team' && isAdmin ? <Team onChange={() => team().then((t) => setPeople(t.members))} /> : null}
-      {tab === 'customers' && isAdmin ? <Customers /> : null}
+      {tab === 'customers' && isAdmin ? <Customers {...ctx} /> : null}
+      {tab === 'email' && isAdmin ? <MessageAll /> : null}
       {tab === 'waivers' && isAdmin ? <Waivers {...ctx} /> : null}
       {tab === 'areas' && isAdmin ? <Areas /> : null}
       {tab === 'settings' && isAdmin ? <Settings {...ctx} /> : null}
@@ -124,6 +125,16 @@ function Overview({ bookings, assignments, waivers, go, isAdmin, listings, peopl
         <BookingsCalendar bookings={bookings} assignments={assignments} people={people} listings={listings} isAdmin={isAdmin} reload={reload} waivers={waivers} go={go} />
       </Card>
       <Notifications />
+      {isAdmin ? (
+        <Card style={{ gap: 8 }}>
+          <Eyebrow>Other tools</Eyebrow>
+          <Row gap={8}>
+            {([['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['bookings', `Booking requests${pending.length ? ` (${pending.length})` : ''}`], ['waivers', 'All waivers'], ['team', 'Team'], ['map', 'Map'], ['areas', 'Areas'], ['settings', 'Settings']] as [Tab, string][])
+              .map(([k, label]) => <Chip key={k} label={label} onPress={() => go(k)} />)}
+            <Chip label="Guide view" onPress={() => router.push('/guide' as never)} />
+          </Row>
+        </Card>
+      ) : null}
     </View>
   );
 }
@@ -803,7 +814,7 @@ function Areas() {
 
 // "Message all": a title, a message and maybe a picture. Everyone with a customer account sees it in the app;
 // texts and emails go only to people who said yes to specials (the law for marketing texts), with a way to stop.
-function MessageAll({ onClose }: { onClose: () => void }) {
+function MessageAll({ onClose }: { onClose?: () => void }) {
   const { session } = useAuth();
   const [aud, setAud] = useState<{ app: number; text: number; email: number } | null>(null);
   const [title, setTitle] = useState('');
@@ -831,7 +842,7 @@ function MessageAll({ onClose }: { onClose: () => void }) {
     <Card style={{ gap: 4, borderColor: colors.water, borderWidth: 1.5 }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Text style={{ fontWeight: '800', fontSize: 18, color: colors.navy }}>Message all customers</Text>
-        <Button small kind="ghost" title="Close" onPress={onClose} />
+        {onClose ? <Button small kind="ghost" title="Close" onPress={onClose} /> : null}
       </Row>
       <P muted style={{ fontSize: 14, marginBottom: 6 }}>{aud
         ? `Shows in the app for all ${aud.app} customer${s(aud.app)}. Goes by text to ${aud.text} and by email to ${aud.email} who said yes to specials.`
@@ -857,7 +868,49 @@ function MessageAll({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Customers() {
+// Under a customer in the list: their trips and stays, and the waivers signed for each, with fill out and edit.
+function CustomerTrips({ id, email, bookings, waivers, reload }: { id: string | null; email: string | null; bookings: BookingRow[]; waivers: Waiver[]; reload: () => void }) {
+  const em = (email ?? '').toLowerCase();
+  const mine = bookings.filter((b) => (id && b.guest_id === id) || (em && (b.guest_email ?? '').toLowerCase() === em))
+    .sort((a, b) => b.start_date.localeCompare(a.start_date));
+  const trips = mine.filter((b) => b.listing?.kind === 'trip');
+  const [adding, setAdding] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  if (!mine.length) return <View style={{ borderTopWidth: 1, borderTopColor: colors.line, marginTop: 8, paddingTop: 8 }}><P muted>No trips or stays yet.</P></View>;
+  return (
+    <View style={{ borderTopWidth: 1, borderTopColor: colors.line, marginTop: 8, paddingTop: 8, gap: 10 }}>
+      {mine.map((b) => {
+        const w = waivers.filter((x) => x.booking_id === b.id);
+        const trip = b.listing?.kind === 'trip';
+        return (
+          <View key={b.id} style={{ gap: 3 }}>
+            <Text style={{ fontWeight: '700' }}>{b.listing?.title ?? 'Booking'}</Text>
+            <P muted style={{ fontSize: 14 }}>{`${when(b)} · ${b.guests} guest${b.guests === 1 ? '' : 's'} · ${STATUS[b.status]?.label ?? b.status}`}</P>
+            {trip ? (
+              <View style={{ gap: 4, paddingLeft: 10, borderLeftWidth: 3, borderLeftColor: w.length ? colors.good : colors.water }}>
+                <Text style={{ fontWeight: '800', color: w.length ? colors.good : colors.water, fontSize: 13 }}>{w.length ? `Waiver signed (${w.length})` : 'Waiver not signed yet'}</Text>
+                {w.map((x) => editing === x.id
+                  ? <WaiverForm key={x.id} trips={trips} bookingId={b.id} waiver={x} onDone={() => { setEditing(null); reload(); }} onCancel={() => setEditing(null)} />
+                  : (
+                    <Row key={x.id} gap={8}>
+                      <P style={{ fontSize: 14, flex: 1 }}>{[x.signer_name, x.minors ? `for minors: ${x.minors}` : '', new Date(x.signed_at).toLocaleDateString(), x.signer_email, x.signer_phone].filter(Boolean).join(' · ')}</P>
+                      <Button small kind="ghost" title="Edit" onPress={() => { setEditing(x.id); setAdding(null); }} />
+                    </Row>
+                  ))}
+                {adding === b.id
+                  ? <WaiverForm trips={trips} bookingId={b.id} onDone={() => { setAdding(null); reload(); }} onCancel={() => setAdding(null)} />
+                  : <View style={{ alignSelf: 'flex-start' }}><Button small kind="secondary" title={w.length ? 'Add another signer' : 'Fill out waiver'} onPress={() => { setAdding(b.id); setEditing(null); }} /></View>}
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Customers({ bookings, waivers, reload }: Ctx) {
+  const [open, setOpen] = useState<string | null>(null);
   const [rows, setRows] = useState<Profile[]>([]);
   const [extra, setExtra] = useState<GuestContact[]>([]);
   const [filter, setFilter] = useState<'all' | 'email' | 'sms'>('all');
@@ -898,7 +951,10 @@ function Customers() {
       </Row>
       {shown.map((p) => (
         <Card key={p.key} style={{ gap: 2 }}>
-          <Text style={{ fontWeight: '700', fontSize: 16 }}>{p.name}</Text>
+          <Pressable onPress={() => setOpen(open === p.key ? null : p.key)} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={{ fontWeight: '700', fontSize: 16, flex: 1 }}>{p.name}</Text>
+            <Text style={{ color: colors.water, fontWeight: '700', fontSize: 13 }}>{open === p.key ? 'Close' : 'Trips and waivers'}</Text>
+          </Pressable>
           <P muted>{[p.email, p.phone, p.city].filter(Boolean).join(' · ')}</P>
           <Row gap={10} style={{ flexWrap: 'wrap' }}>
             {p.phone ? <Pressable onPress={() => Linking.openURL(`tel:${p.phone}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Call</Text></Pressable> : null}
@@ -906,6 +962,7 @@ function Customers() {
             {p.email ? <Pressable onPress={() => Linking.openURL(`mailto:${p.email}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Email</Text></Pressable> : null}
           </Row>
           <P muted style={{ fontSize: 13 }}>{`${p.mEmail ? 'Emails OK' : 'No deal emails'} · ${p.mSms ? 'Texts OK' : 'No deal texts'}${p.account ? '' : ' · booked as a guest'}${p.last ? ` · last request ${p.last.slice(0, 10)}` : ''}`}</P>
+          {open === p.key ? <CustomerTrips id={p.account ? p.key : null} email={p.email} bookings={bookings} waivers={waivers} reload={reload} /> : null}
         </Card>
       ))}
       {!shown.length ? <P muted>{all.length ? 'No one in this group.' : 'No customers yet. Everyone who makes an account or books shows up here.'}</P> : null}

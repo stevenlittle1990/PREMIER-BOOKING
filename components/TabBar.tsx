@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, router, useGlobalSearchParams, usePathname } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { pendingCommunityCount } from '../lib/api';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../lib/auth';
@@ -53,38 +53,72 @@ export function TabBar() {
   );
 }
 
-// Staff view: every admin section in one bottom bar you swipe across (like MHU Fleet). Shown on phones and computers.
+// Staff view bottom bar, built like MHU Fleet's (Steven 2026-12-01, with his MHU screenshot): a dark bar of big filled icons
+// with labels, the current one a raised square button that sits up out of the bar, and the whole row swipes sideways on a phone.
+// Same sizes as MHU's bar; bay blue and aqua instead of MHU orange.
+const SIZES = {
+  phone: { btn: 60, btnTop: -19, labelGap: 6, barTop: 19, icon: 30, iconOff: 28, iconBox: 30, label: 13.5, labelLine: 16, minHeight: 110, padTop: 2, padBottom: 26, ring: 4, radius: 18, item: 88 },
+  desk: { btn: 50, btnTop: -14, labelGap: 3, barTop: 14, icon: 25, iconOff: 24, iconBox: 27, label: 13, labelLine: 16, minHeight: 72, padTop: 5, padBottom: 5, ring: 3, radius: 14, item: 96 },
+};
+const BAR = '#0a2433';
+const FACE = colors.water;
+const RING = colors.accent;
+const chromeText: any = Platform.OS === 'web'
+  ? { backgroundImage: 'linear-gradient(180deg,#ffffff 0%,#dfe8ee 55%,#a9bcc8 100%)', WebkitBackgroundClip: 'text', backgroundClip: 'text', WebkitTextFillColor: 'transparent', color: 'transparent' }
+  : { color: '#e4edf1' };
+const filled = (i: StaffLink['icon']) => i.replace('-outline', '') as StaffLink['icon'];
+
 function StaffTabBar({ active }: { active: string }) {
   const { profile, isAdmin } = useAuth();
   const path = usePathname();
-  const insets = useSafeAreaInsets();
-  const bar = useRef<any>(null);
+  const safe = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const z = Platform.OS === 'web' && width >= 760 ? SIZES.desk : SIZES.phone;
+  const scroll = useRef<any>(null);
   const [waiting, setWaiting] = useState(0);
   useEffect(() => { if (isAdmin) pendingCommunityCount().then(setWaiting).catch(() => {}); }, [isAdmin, path]);
   const links = staffLinks(profile);
+  // Long names ("Fishing guides") get a wider button so the words aren't cut off.
+  const w = links.map((l) => Math.max(z.item, Math.round(l.label.length * z.label * 0.6) + 16));
+  const scrolls = w.reduce((a, b) => a + b, 0) > width;
+  const idx = links.findIndex((l) => l.key === active);
+  useEffect(() => {
+    if (!scrolls || idx < 0) return;
+    const left = w.slice(0, idx).reduce((a, b) => a + b, 0);
+    scroll.current?.scrollTo({ x: Math.max(0, left - width / 2 + w[idx] / 2), animated: false });
+  }, [idx, scrolls, width, w.join()]);
+  const items = links.map((l, i) => {
+    const on = l.key === active;
+    const badge = l.key === 'approvals' && waiting ? String(waiting) : '';
+    return (
+      <Pressable key={l.key} onPress={() => { if (!on) go(l.href); }} accessibilityRole="button" accessibilityState={on ? { selected: true } : {}} accessibilityLabel={l.label}
+        style={{ width: scrolls ? w[i] : undefined, flex: scrolls ? undefined : 1, alignItems: 'center', justifyContent: 'center', paddingTop: z.padTop, paddingBottom: z.padBottom, gap: 3 }}>
+        {on ? (
+          <View style={{ position: 'absolute', top: z.btnTop, alignSelf: 'center', width: z.btn, height: z.btn, borderRadius: z.radius, borderWidth: z.ring, borderColor: RING,
+            backgroundColor: FACE, alignItems: 'center', justifyContent: 'center',
+            ...(Platform.OS === 'web' ? { boxShadow: '0 3px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35)' } : { elevation: 6 }) } as any}>
+            <Ionicons name={filled(l.icon)} size={z.icon} color="#fff" />
+          </View>
+        ) : null}
+        <View style={{ height: z.iconBox, alignItems: 'center', justifyContent: 'center' }}>
+          {!on ? <Ionicons name={filled(l.icon)} size={z.iconOff} color="#e4edf1" style={chromeText} /> : null}
+          {badge ? (
+            <View style={{ position: 'absolute', top: on ? z.btnTop - 2 : -2, right: on ? -z.btn / 2 + 4 : -14, backgroundColor: colors.bad, borderRadius: 9, minWidth: 18, height: 18, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 11, lineHeight: 18 }}>{badge}</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text numberOfLines={1} style={{ marginTop: z.labelGap, fontWeight: '800', fontSize: z.label, lineHeight: z.labelLine, ...(on ? { color: RING } : chromeText) }}>{l.label}</Text>
+      </Pressable>
+    );
+  });
   return (
-    <View {...webData('stafftabbar')} style={{ backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: colors.line, paddingBottom: Math.max(insets.bottom, 6), paddingTop: 6 }}>
-      <ScrollView ref={bar} horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1, justifyContent: links.length <= 5 ? 'space-around' : 'flex-start', paddingHorizontal: 4 }}>
-        {links.map((l) => {
-          const on = l.key === active;
-          return (
-            <Pressable key={l.key} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={l.label} onPress={() => go(l.href)}
-              onLayout={on ? (e) => { const x = e.nativeEvent.layout.x; if (x > 220) bar.current?.scrollTo({ x: x - 150, animated: false }); } : undefined}
-              style={{ width: links.length <= 5 ? undefined : 84, flex: links.length <= 5 ? 1 : undefined, alignItems: 'center', gap: 2, paddingVertical: 4 }}>
-              <View>
-                <Ionicons name={on ? (l.icon.replace('-outline', '') as StaffLink['icon']) : l.icon} size={24} color={on ? colors.navy : colors.muted} />
-                {l.key === 'approvals' && waiting ? (
-                  <View style={{ position: 'absolute', top: -4, right: -10, backgroundColor: colors.bad, borderRadius: 9, minWidth: 18, height: 18, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{waiting}</Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: on ? '800' : '600', color: on ? colors.navy : colors.muted }}>{l.label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+    <View {...webData('stafftabbar')} style={{ backgroundColor: BAR, borderTopWidth: 1, borderTopColor: '#163447', paddingBottom: safe.bottom, ...(Platform.OS === 'web' ? { minHeight: z.minHeight } : {}) }}>
+      {scrolls ? (
+        <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 4, paddingTop: z.barTop }}>{items}</ScrollView>
+      ) : (
+        <View style={{ flexDirection: 'row', paddingTop: z.barTop }}>{items}</View>
+      )}
     </View>
   );
 }
