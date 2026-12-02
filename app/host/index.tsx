@@ -2,7 +2,7 @@ import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
-import { FeedCard } from '../../components/Community';
+import { FeedCard, PhotoPicker } from '../../components/Community';
 import { BigMap } from '../../components/BigMap';
 import { Notifications } from '../../components/Notifications';
 import { TeamCalendar } from '../../components/TeamCalendar';
@@ -11,7 +11,7 @@ import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
-  pendingCommunityCount, approvalQueue, updateBooking, addWaiver, updateWaiver, deleteWaiver,
+  pendingCommunityCount, approvalQueue, updateBooking, addWaiver, updateWaiver, deleteWaiver, guestContacts, uploadPhotos, type GuestContact,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
@@ -58,7 +58,7 @@ export default function HostDashboard() {
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
     ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
-    ['calendar', 'Calendar'], ['team', 'Team'], ['customers', 'Customers'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
+    ['calendar', 'Calendar'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
   return (
@@ -802,60 +802,83 @@ function Areas() {
   );
 }
 
-// Specials, reminders and check-ins. Everyone with an account sees it in the app;
-// texts and emails go only to people who said yes to specials.
-function Announce() {
+// "Message all": a title, a message and maybe a picture. Everyone with a customer account sees it in the app;
+// texts and emails go only to people who said yes to specials (the law for marketing texts), with a way to stop.
+function MessageAll({ onClose }: { onClose: () => void }) {
+  const { session } = useAuth();
   const [aud, setAud] = useState<{ app: number; text: number; email: number } | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [link, setLink] = useState('/');
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string }[]>([]);
   const [byText, setByText] = useState(true);
   const [byEmail, setByEmail] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => { announcementAudience().then(setAud); }, []);
+  const s = (n: number) => (n === 1 ? '' : 's');
   async function send() {
     setBusy(true); setMsg(null);
     try {
-      const n = await sendAnnouncement({ title: title.trim(), body: body.trim(), link: link.trim() || '/', text: byText, email: byEmail });
-      setMsg({ tone: 'good', text: `Sent to ${n} customer${n === 1 ? '' : 's'}.` }); setTitle(''); setBody(''); setConfirm(false);
+      const image = photo.length ? (await uploadPhotos(`broadcasts/${session?.user.id ?? 'admin'}`, [photo[0].blob]))[0] : null;
+      const n = await sendAnnouncement({ title: title.trim(), body: body.trim(), link: link.trim() || '/', text: byText, email: byEmail, image });
+      setMsg({ tone: 'good', text: `Sent to ${n} customer${s(n)}.` }); setTitle(''); setBody(''); setPhoto([]); setConfirm(false);
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); }
     setBusy(false);
   }
+  const ready = title.trim().length >= 2 && body.trim().length >= 2;
   return (
-    <Card style={{ gap: 4 }}>
-      <Text style={{ fontWeight: '800', fontSize: 18, color: colors.navy }}>Send a message to customers</Text>
+    <Card style={{ gap: 4, borderColor: colors.water, borderWidth: 1.5 }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Text style={{ fontWeight: '800', fontSize: 18, color: colors.navy }}>Message all customers</Text>
+        <Button small kind="ghost" title="Close" onPress={onClose} />
+      </Row>
       <P muted style={{ fontSize: 14, marginBottom: 6 }}>{aud
-        ? `Shows in the app for ${aud.app} customer${aud.app === 1 ? '' : 's'}. Texts go to ${aud.text} and emails to ${aud.email} who said yes to specials.`
-        : 'Monthly specials, open dates, or just checking in. Texts and emails go only to people who said yes to specials.'}</P>
-      <Field label="Title" placeholder="December special: lodge + 2 days fishing" value={title} onChangeText={setTitle} />
-      <Field label="Message" multiline placeholder="Book any December weekend and…" value={body} onChangeText={setBody} style={{ minHeight: 120 }} />
+        ? `Shows in the app for all ${aud.app} customer${s(aud.app)}. Goes by text to ${aud.text} and by email to ${aud.email} who said yes to specials.`
+        : 'Shows in the app for every customer. Texts and emails go to people who said yes to specials.'}</P>
+      <Field label="Title" placeholder="December special: lodge + 2 days fishing" value={title} onChangeText={setTitle} maxLength={120} />
+      <Field label="Message" multiline placeholder="Book within 7 days and get…" value={body} onChangeText={setBody} style={{ minHeight: 120 }} maxLength={1200} />
+      <Text style={{ fontWeight: '700', color: colors.text, marginTop: 6 }}>Picture (optional)</Text>
+      <PhotoPicker value={photo} onChange={setPhoto} max={1} />
       <Field label="Opens this page when tapped" autoCapitalize="none" value={link} onChangeText={setLink} placeholder="/plan" />
-      <OptIn label="Also send as a text to people who said yes" value={byText} onChange={setByText} />
-      <OptIn label="Also send as an email to people who said yes" value={byEmail} onChange={setByEmail} />
+      <OptIn label="Send as a text too" value={byText} onChange={setByText} />
+      <OptIn label="Send as an email too" value={byEmail} onChange={setByEmail} />
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
       {confirm ? (
-        <Row>
-          <Button title="Yes, send it now" onPress={send} busy={busy} />
-          <Button title="Not yet" kind="ghost" onPress={() => setConfirm(false)} />
-        </Row>
-      ) : <Button title="Send" onPress={() => setConfirm(true)} disabled={title.trim().length < 2 || body.trim().length < 2} />}
+        <View style={{ gap: 8 }}>
+          <Notice tone="info">{`Send "${title.trim()}" to ${aud ? `${aud.app} customer${s(aud.app)}` : 'all customers'}${photo.length ? ' with the picture' : ''}? This can't be taken back.`}</Notice>
+          <Row>
+            <Button title="Yes, send it now" onPress={send} busy={busy} />
+            <Button title="Not yet" kind="ghost" onPress={() => setConfirm(false)} />
+          </Row>
+        </View>
+      ) : <Button title="Send to everyone" onPress={() => setConfirm(true)} disabled={!ready} />}
     </Card>
   );
 }
 
 function Customers() {
   const [rows, setRows] = useState<Profile[]>([]);
+  const [extra, setExtra] = useState<GuestContact[]>([]);
   const [filter, setFilter] = useState<'all' | 'email' | 'sms'>('all');
-  useEffect(() => { customers().then(setRows); }, []);
-  const shown = rows.filter((p) => filter === 'all' || (filter === 'email' ? p.marketing_email : p.marketing_sms));
+  const [composing, setComposing] = useState(false);
+  useEffect(() => { customers().then((r) => setRows(r.filter((p) => p.role === 'guest'))); guestContacts().then(setExtra); }, []);
+  // One list: customers with an account, then people who booked as a guest (no account).
+  const known = new Set(rows.map((p) => (p.email ?? '').toLowerCase()));
+  const all = [
+    ...rows.map((p) => ({ key: p.id, name: p.full_name || p.email || 'Customer', email: p.email, phone: p.phone, city: p.home_city,
+      mEmail: p.marketing_email, mSms: p.marketing_sms, joined: p.created_at, last: p.last_booking_at, account: true })),
+    ...extra.filter((c) => !known.has(c.email.toLowerCase())).map((c) => ({ key: `g-${c.email}`, name: c.name || c.email, email: c.email, phone: c.phone, city: null,
+      mEmail: c.marketing_email, mSms: c.marketing_sms, joined: c.updated_at, last: null, account: false })),
+  ];
+  const shown = all.filter((p) => filter === 'all' || (filter === 'email' ? p.mEmail : p.mSms));
   function download() {
     if (Platform.OS !== 'web') return;
-    const head = ['Name', 'Email', 'Phone', 'Home city', 'Emails OK', 'Texts OK', 'Joined', 'Last booking'];
+    const head = ['Name', 'Email', 'Phone', 'Home city', 'Emails OK', 'Texts OK', 'Account', 'Joined', 'Last booking'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = [head, ...shown.map((p) => [p.full_name, p.email, p.phone, p.home_city, p.marketing_email ? 'yes' : 'no',
-      p.marketing_sms ? 'yes' : 'no', p.created_at?.slice(0, 10), p.last_booking_at?.slice(0, 10)])].map((r) => r.map(q).join(',')).join('\n');
+    const csv = [head, ...shown.map((p) => [p.name, p.email, p.phone, p.city, p.mEmail ? 'yes' : 'no', p.mSms ? 'yes' : 'no',
+      p.account ? 'yes' : 'guest checkout', p.joined?.slice(0, 10), p.last?.slice(0, 10)])].map((r) => r.map(q).join(',')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a.download = `premier-booking-customers-${filter}.csv`;
@@ -863,23 +886,30 @@ function Customers() {
   }
   return (
     <View style={{ gap: 10 }}>
-      <Announce />
-      <H2>Customer list</H2>
-      <P muted>Everyone with an account. Only send deals to people who opted in.</P>
-      <Row gap={8}>
-        <Chip label={`All (${rows.length})`} active={filter === 'all'} onPress={() => setFilter('all')} />
-        <Chip label={`OK to email (${rows.filter((p) => p.marketing_email).length})`} active={filter === 'email'} onPress={() => setFilter('email')} />
-        <Chip label={`OK to text (${rows.filter((p) => p.marketing_sms).length})`} active={filter === 'sms'} onPress={() => setFilter('sms')} />
+      <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <H2>{`Customers (${all.length})`}</H2>
+        {!composing ? <Button title="Message all" onPress={() => setComposing(true)} /> : null}
+      </Row>
+      {composing ? <MessageAll onClose={() => setComposing(false)} /> : null}
+      <Row gap={8} style={{ flexWrap: 'wrap' }}>
+        <Chip label={`All (${all.length})`} active={filter === 'all'} onPress={() => setFilter('all')} />
+        <Chip label={`OK to email (${all.filter((p) => p.mEmail).length})`} active={filter === 'email'} onPress={() => setFilter('email')} />
+        <Chip label={`OK to text (${all.filter((p) => p.mSms).length})`} active={filter === 'sms'} onPress={() => setFilter('sms')} />
         {Platform.OS === 'web' ? <Button small kind="secondary" title="Download list" onPress={download} /> : null}
       </Row>
       {shown.map((p) => (
-        <Card key={p.id} style={{ gap: 2 }}>
-          <Text style={{ fontWeight: '700', fontSize: 16 }}>{p.full_name || p.email}</Text>
-          <P muted>{[p.email, p.phone, p.home_city].filter(Boolean).join(' · ')}</P>
-          <P muted>{`${p.marketing_email ? 'Emails OK' : 'No deal emails'} · ${p.marketing_sms ? 'Texts OK' : 'No deal texts'}${p.last_booking_at ? ` · last request ${p.last_booking_at.slice(0, 10)}` : ''}${p.role !== 'guest' ? ` · ${p.role}` : ''}`}</P>
+        <Card key={p.key} style={{ gap: 2 }}>
+          <Text style={{ fontWeight: '700', fontSize: 16 }}>{p.name}</Text>
+          <P muted>{[p.email, p.phone, p.city].filter(Boolean).join(' · ')}</P>
+          <Row gap={10} style={{ flexWrap: 'wrap' }}>
+            {p.phone ? <Pressable onPress={() => Linking.openURL(`tel:${p.phone}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Call</Text></Pressable> : null}
+            {p.phone ? <Pressable onPress={() => Linking.openURL(`sms:${p.phone}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Text</Text></Pressable> : null}
+            {p.email ? <Pressable onPress={() => Linking.openURL(`mailto:${p.email}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Email</Text></Pressable> : null}
+          </Row>
+          <P muted style={{ fontSize: 13 }}>{`${p.mEmail ? 'Emails OK' : 'No deal emails'} · ${p.mSms ? 'Texts OK' : 'No deal texts'}${p.account ? '' : ' · booked as a guest'}${p.last ? ` · last request ${p.last.slice(0, 10)}` : ''}`}</P>
         </Card>
       ))}
-      {!shown.length ? <P muted>No one here yet.</P> : null}
+      {!shown.length ? <P muted>{all.length ? 'No one in this group.' : 'No customers yet. Everyone who makes an account or books shows up here.'}</P> : null}
     </View>
   );
 }

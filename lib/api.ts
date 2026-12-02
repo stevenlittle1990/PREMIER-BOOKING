@@ -56,6 +56,14 @@ export async function customers(): Promise<Profile[]> {
   return (data as Profile[]) ?? [];
 }
 
+// People who booked or asked without making an account (admin only).
+export type GuestContact = { email: string; name: string | null; phone: string | null; marketing_email: boolean; marketing_sms: boolean; updated_at: string };
+export async function guestContacts(): Promise<GuestContact[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('guest_contacts').select('*').order('updated_at', { ascending: false });
+  return error ? [] : ((data as GuestContact[]) ?? []);
+}
+
 export async function myBookings(): Promise<(Booking & { listing: Listing | null })[]> {
   if (!supabase) return [];
   const { data: u } = await supabase.auth.getUser();
@@ -363,8 +371,8 @@ export async function announcementAudience(): Promise<{ app: number; text: numbe
   const { data, error } = await supabase.rpc('announcement_audience');
   return error ? null : (data as { app: number; text: number; email: number } | null);
 }
-export async function sendAnnouncement(m: { title: string; body: string; link: string; text: boolean; email: boolean }) {
-  const { data, error } = await supabase!.rpc('send_announcement', { p_title: m.title, p_body: m.body, p_link: m.link, p_text: m.text, p_email: m.email });
+export async function sendAnnouncement(m: { title: string; body: string; link: string; text: boolean; email: boolean; image?: string | null }) {
+  const { data, error } = await supabase!.rpc('send_announcement', { p_title: m.title, p_body: m.body, p_link: m.link, p_text: m.text, p_email: m.email, p_image: m.image ?? null });
   if (error) throw new Error(/could not find|PGRST202/i.test(`${error.code} ${error.message}`) ? 'This needs the messages database update first (see the script in your files).' : error.message);
   return data as number;
 }

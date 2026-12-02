@@ -41,6 +41,7 @@ Deno.serve(async (req) => {
         to: [p.email],
         subject: n.title,
         html: `<div style="font-family:Arial,sans-serif;color:#10222f"><h2 style="font-family:Georgia,serif">${esc(n.title)}</h2>
+          ${n.image_url ? `<p><img src="${esc(n.image_url)}" alt="" style="max-width:100%;border-radius:8px"></p>` : ''}
           <p>${html}</p><p><a href="${link}" style="background:#10222f;color:#fff;padding:10px 16px;border-radius:4px;text-decoration:none">Open Premier Booking</a></p>
           ${footer}<p style="color:#7b7468;font-size:12px">POC Premier Lodge · 110 East Monroe Ave., Port O'Connor, TX · 361-210-8494</p></div>`,
         text: `${n.title}\n\n${n.body}\n\n${link}${promo ? '\n\nYou get these because you said yes to specials. To stop, turn them off in the app or reply to this email.' : ''}`,
@@ -56,7 +57,9 @@ Deno.serve(async (req) => {
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
       method: 'POST',
       headers: { Authorization: `Basic ${btoa(`${sid}:${env('TWILIO_AUTH_TOKEN')}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: to, From: env('TWILIO_FROM'), Body: `${n.sms_body ? `${n.sms_body} ${link}` : `POC Premier Lodge: ${n.title}. ${n.body} ${link}`}${promo ? ' Reply STOP to opt out.' : ''}`.slice(0, 640) }),
+      // With a picture it goes as a picture text (MMS).
+      body: new URLSearchParams({ To: to, From: env('TWILIO_FROM'), Body: `${n.sms_body ? `${n.sms_body} ${link}` : `POC Premier Lodge: ${n.title}. ${n.body} ${link}`}${promo ? ' Reply STOP to opt out.' : ''}`.slice(0, 640),
+        ...(n.image_url ? { MediaUrl: n.image_url } : {}) }),
     });
     if (res.ok) patch.sms_sent_at = new Date().toISOString();
     else problems.push(`text ${res.status}`);

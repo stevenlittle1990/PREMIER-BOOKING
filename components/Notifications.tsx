@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import { markAllRead, myNotifications } from '../lib/api';
 import { colors } from '../lib/theme';
 import type { Notification } from '../lib/types';
@@ -24,6 +24,7 @@ export function Notifications({ limit = 8 }: { limit?: number }) {
           <Text style={{ fontWeight: n.read_at ? '500' : '800', color: colors.text }}>
             {n.read_at ? '' : '● '}{n.title}
           </Text>
+          {n.image_url ? <Image source={{ uri: n.image_url }} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 8, backgroundColor: colors.busy, marginVertical: 4 }} resizeMode="cover" /> : null}
           <Text style={{ color: colors.muted, fontSize: 14 }}>{n.body}</Text>
           <Row gap={10}>
             <Text style={{ color: colors.muted, fontSize: 12 }}>{new Date(n.created_at).toLocaleString()}</Text>

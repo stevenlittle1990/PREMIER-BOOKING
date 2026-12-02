@@ -259,7 +259,7 @@ export function PhotoPicker({ value, onChange, max = 6 }: { value: { blob: Blob;
           <Pressable onPress={add} accessibilityRole="button" accessibilityLabel="Add photos"
             style={{ width: 84, height: 84, borderRadius: 8, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.water, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff', gap: 2 }}>
             <Ionicons name="camera-outline" size={26} color={colors.water} />
-            <Text style={{ fontSize: 12, color: colors.water, fontWeight: '700' }}>Add photos</Text>
+            <Text style={{ fontSize: 12, color: colors.water, fontWeight: '700' }}>{max === 1 ? 'Add photo' : 'Add photos'}</Text>
           </Pressable>
         ) : null}
       </View>

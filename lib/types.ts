@@ -133,6 +133,7 @@ export type Notification = {
   read_at: string | null;
   created_at: string;
   send_error: string | null;
+  image_url?: string | null;
 };
 
 export type TaxForm = {
