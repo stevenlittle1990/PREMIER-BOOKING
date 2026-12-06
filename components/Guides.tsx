@@ -47,7 +47,7 @@ export function callName(full: string | null | undefined) {
   if (inner) return inner[1].replace(/\.(?=\S)/, '. ').trim();
   const w = n.split(/\s+/);
   if (/^(capt\.?|captain)$/i.test(w[0]) && w[1]) return `${w[0]} ${w[1]}`;
-  return w[0];
+  return n.length <= 20 ? n : w[0];
 }
 
 export const priceLine = (price: number, perBoat: number) => `$${price.toLocaleString()} a boat · half day · up to ${perBoat} people · bait, fuel and tackle included`;

@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth';
 import { colors, maxWidth, radius } from '../lib/theme';
 import { Footer, Header } from './chrome';
 import { TabBar } from './TabBar';
+import { BackBar } from './BackBar';
 
 // Every screen: header, scrolling content, and the phone tab bar pinned at the bottom.
 export function Page({ children, bare }: { children: ReactNode; bare?: boolean }) {
@@ -14,7 +15,7 @@ export function Page({ children, bare }: { children: ReactNode; bare?: boolean }
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
         <Header />
         <View {...webData('beach')} style={{ flexGrow: 1 }}>
-          {bare ? children : <Container style={{ paddingVertical: 20 }}>{children}</Container>}
+          {bare ? children : <Container style={{ paddingVertical: 20 }}><BackBar />{children}</Container>}
         </View>
         <Footer />
       </ScrollView>
