@@ -9,7 +9,7 @@
     "web": {
       "output": "static",
       "bundler": "metro",
-      "favicon": "./public/icons/icon-192.png",
+      "favicon": "./public/icons/redfish-tail-192.png",
       "name": "Premier Booking",
       "themeColor": "#10222f",
       "backgroundColor": "#f7f4ee"

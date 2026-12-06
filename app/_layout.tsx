@@ -50,8 +50,9 @@ export default function RootLayout() {
         <>
           <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
           <link rel="stylesheet" href={FONT_CSS} precedence="default" />
-          <link rel="manifest" href="/manifest.json" />
-          <link rel="apple-touch-icon" href="/icons/apple-touch-icon-v3.png" />
+          <link rel="manifest" href="/manifest.json?v=4" />
+          <link rel="apple-touch-icon" sizes="180x180" href="/icons/redfish-tail-180.png" />
+          <link rel="icon" type="image/png" sizes="192x192" href="/icons/redfish-tail-192.png" />
           <meta name="apple-mobile-web-app-capable" content="yes" />
           <meta name="mobile-web-app-capable" content="yes" />
           <meta name="apple-mobile-web-app-title" content="Premier Booking" />
