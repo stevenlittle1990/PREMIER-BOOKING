@@ -1,8 +1,10 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
 import { FeedCard, PhotoPicker } from '../../components/Community';
+import { GuideAvatar } from '../../components/Guides';
 import { BigMap } from '../../components/BigMap';
 import { Notifications } from '../../components/Notifications';
 import { TeamCalendar } from '../../components/TeamCalendar';
@@ -23,7 +25,7 @@ import {
 } from '../../lib/types';
 import { STATUS } from '../account';
 
-type Tab = 'overview' | 'sponsors' | 'email' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
+type Tab = 'overview' | 'sponsors' | 'email' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'triptypes' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
 type BookingRow = Booking & { listing: Listing | null };
 type Ctx = { bookings: BookingRow[]; listings: Listing[]; assignments: Assignment[]; people: Profile[]; waivers: Waiver[]; reload: () => void; isAdmin: boolean; go: (t: Tab) => void };
 
@@ -59,7 +61,7 @@ export default function HostDashboard() {
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
     ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
-    ['calendar', 'Calendar'], ['email', 'Email'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'], ['sponsors', 'Sponsor ads'],
+    ['calendar', 'Calendar'], ['email', 'Email'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'], ['sponsors', 'Sponsor ads'], ['triptypes', 'Trip types'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
   return (
@@ -75,7 +77,8 @@ export default function HostDashboard() {
       {tab === 'listings' ? <Listings listings={listings} /> : null}
       {tab === 'approvals' && isAdmin ? <Approvals onChange={countApprovals} /> : null}
       {tab === 'houses' ? <Listings listings={listings} kind="stay" /> : null}
-      {tab === 'trips' ? <><Listings listings={listings} kind="trip" />{isAdmin ? <Guides people={people} go={setTab} /> : null}</> : null}
+      {tab === 'trips' ? (isAdmin ? <Guides people={people} go={setTab} /> : <Listings listings={listings} kind="trip" />) : null}
+      {tab === 'triptypes' ? <Listings listings={listings} kind="trip" /> : null}
       {tab === 'team' && isAdmin ? <Team onChange={() => team().then((t) => setPeople(t.members))} /> : null}
       {tab === 'customers' && isAdmin ? <Customers {...ctx} /> : null}
       {tab === 'email' && isAdmin ? <MessageAll /> : null}
@@ -130,7 +133,7 @@ function Overview({ bookings, assignments, waivers, go, isAdmin, listings, peopl
         <Card style={{ gap: 8 }}>
           <Eyebrow>Other tools</Eyebrow>
           <Row gap={8}>
-            {([['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['bookings', `Booking requests${pending.length ? ` (${pending.length})` : ''}`], ['waivers', 'All waivers'], ['team', 'Team'], ['map', 'Map'], ['areas', 'Areas'], ['settings', 'Settings'], ['sponsors', 'Sponsor ads']] as [Tab, string][])
+            {([['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['bookings', `Booking requests${pending.length ? ` (${pending.length})` : ''}`], ['waivers', 'All waivers'], ['team', 'Team'], ['map', 'Map'], ['areas', 'Areas'], ['settings', 'Settings'], ['sponsors', 'Sponsor ads'], ['triptypes', 'Trip types']] as [Tab, string][])
               .map(([k, label]) => <Chip key={k} label={label} onPress={() => go(k)} />)}
             <Chip label="Guide view" onPress={() => router.push('/guide' as never)} />
             <Chip label="Guides page" onPress={() => router.push('/guides' as never)} />
@@ -600,17 +603,23 @@ function Listings({ listings, kind }: { listings: Listing[]; kind?: 'stay' | 'tr
 function Guides({ people, go }: { people: Profile[]; go: (t: Tab) => void }) {
   const guides = people.filter((p) => p.team_type === 'guide' && (p.role === 'partner' || p.role === 'admin'));
   return (
-    <View style={{ gap: 10, marginTop: 10 }}>
-      <H2>Fishing guides</H2>
+    <View style={{ gap: 10 }}>
+      <P muted>{`${guides.length} active guide${guides.length === 1 ? '' : 's'}. Tap a guide to open their page.`}</P>
       {guides.map((p) => (
         <Card key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: '#fff', fontWeight: '800' }}>{(p.full_name || p.email || '?').slice(0, 1).toUpperCase()}</Text>
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: colors.navy }} numberOfLines={1}>{p.full_name || p.email}</Text>
-            <P muted>{[p.phone, p.role === 'admin' ? 'Admin' : p.worker_type === 'employee' ? 'Employee' : 'Subcontractor'].filter(Boolean).join(' · ')}</P>
-          </View>
+          <Pressable onPress={() => router.push(`/guides/${p.id}` as never)} accessibilityRole="link" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+            <GuideAvatar guide={p} size={52} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.navy }} numberOfLines={1}>{p.full_name || p.email}</Text>
+              <P muted style={{ fontSize: 14 }}>{[p.home_town, p.phone].filter(Boolean).join(' · ') || (p.onboarded_at ? 'Guide' : 'Has not filled out their page yet')}</P>
+            </View>
+          </Pressable>
+          {p.phone ? (
+            <Pressable onPress={() => Linking.openURL(`tel:${p.phone}`)} accessibilityLabel={`Call ${p.full_name}`} hitSlop={6}
+              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.shallows, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="call" size={18} color={colors.navy} />
+            </Pressable>
+          ) : null}
         </Card>
       ))}
       {!guides.length ? <P muted>No guides on the team yet.</P> : null}
