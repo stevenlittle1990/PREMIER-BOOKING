@@ -25,6 +25,8 @@ export function staffLinks(p: Profile | null): StaffLink[] {
   ];
   return [
     { key: 'guide', label: 'My jobs', href: '/guide', icon: 'boat-outline', bottom: true },
+    { key: 'customers', label: 'Customers', href: '/guide/customers', icon: 'people-outline', bottom: true },
+    { key: 'mypage', label: 'My page', href: '/guide/profile', icon: 'person-circle-outline', bottom: true },
     { key: 'community', label: 'Community', href: '/community', icon: 'images-outline', bottom: true },
     { key: 'paperwork', label: 'Paperwork', href: '/guide/onboarding', icon: 'document-text-outline', bottom: true },
   ];
@@ -35,7 +37,9 @@ export function activeStaffKey(path: string, tab: string | undefined) {
   if (path.startsWith('/host/listing')) return 'houses';
   if (path.startsWith('/host')) return tab || 'overview';
   if (path.startsWith('/guide/onboarding')) return 'paperwork';
-  if (path.startsWith('/guide')) return 'guide';
+  if (path.startsWith('/guide/customers')) return 'customers';
+  if (path.startsWith('/guide/profile')) return 'mypage';
+  if (path === '/guide' || path.startsWith('/guide/')) return 'guide';
   if (path.startsWith('/community') || path.startsWith('/post/')) return 'community';
   return '';
 }

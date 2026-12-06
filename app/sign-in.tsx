@@ -11,7 +11,7 @@ type Mode = 'signin' | 'signup' | 'forgot' | 'password';
 // Customers, guides and the admin all sign in here with email and password.
 // New accounts: name and email first, we email a confirmation link, the link brings them back here to make a password.
 export default function SignIn() {
-  const { next, mode: startMode, step } = useLocalSearchParams<{ next?: string; mode?: string; step?: string }>();
+  const { next, mode: startMode, step, guide } = useLocalSearchParams<{ next?: string; mode?: string; step?: string; guide?: string }>();
   const { session, refresh } = useAuth();
   const [mode, setMode] = useState<Mode>('signin');
   const needsPassword = Boolean(session?.user.user_metadata?.set_password) || step === 'password';
@@ -23,6 +23,8 @@ export default function SignIn() {
   const [phone, setPhone] = useState('');
   const [optSms, setOptSms] = useState(false);
   const [optEmail, setOptEmail] = useState(false);
+  const [wantsGuide, setWantsGuide] = useState(false);
+  useEffect(() => { if (guide) setWantsGuide(true); }, [guide]);
   const [sent, setSent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -71,7 +73,7 @@ export default function SignIn() {
   const signUp = () => run(async () => {
     const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: {
       shouldCreateUser: true, emailRedirectTo: back,
-      data: { full_name: name.trim(), phone: phone.trim() || undefined, marketing_sms: optSms && Boolean(phone.trim()), marketing_email: optEmail, set_password: true },
+      data: { full_name: name.trim(), phone: phone.trim() || undefined, marketing_sms: optSms && Boolean(phone.trim()), marketing_email: optEmail, set_password: true, ...(wantsGuide ? { wants_guide: true } : {}) },
     } });
     if (error) throw error;
     setSent(`We sent an email to ${email.trim()}. Tap the link in it to confirm, then you'll make your password and you're in.`);
@@ -104,6 +106,7 @@ export default function SignIn() {
         <Field label="Mobile phone" keyboardType="phone-pad" autoComplete="tel" placeholder="For booking updates" value={phone} onChangeText={setPhone} />
         <OptIn label={OPT_IN_SMS} value={optSms} onChange={setOptSms} />
         <OptIn label={OPT_IN_EMAIL} value={optEmail} onChange={setOptEmail} />
+        <OptIn label="I'm a fishing guide and want my own guide page (the office approves it)" value={wantsGuide} onChange={setWantsGuide} />
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <Button title="Create account" onPress={signUp} busy={busy} disabled={!okEmail || !name.trim()} />
         <P muted style={{ fontSize: 13, marginTop: 10 }}>We'll email you a link to confirm, then you make your password. We always text and email you about your own bookings; specials only if you check the boxes.</P>

@@ -1,7 +1,7 @@
 import { catalog } from './catalog';
 import { addDays } from './format';
 import { supabase } from './supabase';
-import type { Area, Assignment, BaySystem, Booking, Listing, Notification, Post, Profile, Rating, Review, ReviewInfo, TaxForm, Waiver } from './types';
+import type { Area, Assignment, BaySystem, Booking, Comment, Guide, Listing, Notification, Post, Profile, Rating, Review, ReviewInfo, Sponsor, TaxForm, Waiver } from './types';
 import type { DayMark } from '../components/Calendar';
 
 // Everything that talks to the database lives here. Without a database, reads fall back to the built-in catalog.
@@ -59,7 +59,7 @@ export async function customers(): Promise<Profile[]> {
 // People who booked or asked without making an account (admin only).
 export type GuestContact = { email: string; name: string | null; phone: string | null; marketing_email: boolean; marketing_sms: boolean; updated_at: string };
 // Customers the admin added by hand (people who called in). Name and phone is enough.
-export type AddedCustomer = { id: string; name: string; phone: string | null; email: string | null; notes: string | null; marketing_sms: boolean; marketing_email: boolean; consent_at: string | null; created_at: string };
+export type AddedCustomer = { id: string; guide_id?: string | null; name: string; phone: string | null; email: string | null; notes: string | null; marketing_sms: boolean; marketing_email: boolean; consent_at: string | null; created_at: string };
 export async function addedCustomers(): Promise<AddedCustomer[]> {
   if (!supabase) return [];
   const { data, error } = await supabase.from('customer_contacts').select('*').order('created_at', { ascending: false });
@@ -373,7 +373,7 @@ export async function bookingById(id: string): Promise<(Booking & { listing: Lis
 }
 
 // Guest checkout: no account. The database checks the request and files it with no guest login attached.
-export type InquiryItem = Pick<BookingDraft, 'listing_id' | 'start_date' | 'end_date' | 'start_time' | 'guests' | 'notes'>;
+export type InquiryItem = Pick<BookingDraft, 'listing_id' | 'start_date' | 'end_date' | 'start_time' | 'guests' | 'notes'> & { guide_id?: string | null };
 export async function guestInquiry(items: InquiryItem[], contact: { name: string; email: string; phone: string; marketingSms?: boolean; marketingEmail?: boolean }) {
   if (!supabase) throw new Error('Booking opens once the database is connected.');
   const base = { p_items: items, p_name: contact.name, p_email: contact.email, p_phone: contact.phone };
@@ -402,7 +402,7 @@ export type FeedItem = ({ type: 'post' } & Post) | ({ type: 'review' } & Review)
 export async function communityFeed(limit = 40): Promise<FeedItem[]> {
   if (!supabase) return [];
   const [p, r] = await Promise.all([
-    supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(limit),
+    supabase.from('posts').select('*').eq('in_community', true).order('created_at', { ascending: false }).limit(limit),
     supabase.from('reviews').select('*').order('created_at', { ascending: false }).limit(limit),
   ]);
   const items: FeedItem[] = [
@@ -420,9 +420,13 @@ export async function feedItem(id: string): Promise<FeedItem | null> {
   return r.data ? { type: 'review', ...(r.data as Review) } : null;
 }
 
-export async function createPost(body: string, photos: string[], listingId: string | null) {
+// guideId: post on a guide's page. A guide's own post shows in Community too unless inCommunity is false.
+export async function createPost(body: string, photos: string[], listingId: string | null, opts?: { guideId?: string; inCommunity?: boolean }) {
   const { data: u } = await supabase!.auth.getUser();
-  const { error } = await supabase!.from('posts').insert({ author_id: u.user?.id, body: body.trim(), photos, listing_id: listingId });
+  const row: Record<string, unknown> = { author_id: u.user?.id, body: body.trim(), photos, listing_id: listingId };
+  if (opts?.guideId) row.guide_id = opts.guideId;
+  if (opts?.inCommunity === false) row.in_community = false;
+  const { error } = await supabase!.from('posts').insert(row);
   if (error) throw error;
 }
 
@@ -440,15 +444,17 @@ export async function setHidden(type: 'post' | 'review', id: string, hidden: boo
 // How many posts and reviews are waiting for an admin.
 export async function pendingCommunityCount(): Promise<number> {
   if (!supabase) return 0;
-  const [p, r] = await Promise.all([
+  const [p, r, c, g] = await Promise.all([
     supabase.from('posts').select('id', { count: 'exact', head: true }).eq('pending', true),
     supabase.from('reviews').select('id', { count: 'exact', head: true }).eq('pending', true),
+    supabase.from('post_comments').select('id', { count: 'exact', head: true }).eq('pending', true),
+    supabase.from('profiles').select('id', { count: 'exact', head: true }).not('guide_requested_at', 'is', null),
   ]);
-  return (p.count ?? 0) + (r.count ?? 0);
+  return (p.count ?? 0) + (r.count ?? 0) + (c.count ?? 0) + (g.count ?? 0);
 }
 
 // Approve, or deny with a reason (kept, and sent to the person who posted it).
-export async function moderate(type: 'post' | 'review', id: string, approve: boolean, reason?: string) {
+export async function moderate(type: 'post' | 'review' | 'comment', id: string, approve: boolean, reason?: string) {
   const { error } = await supabase!.rpc('moderate', { p_type: type, p_id: id, p_approve: approve, p_reason: reason ?? null });
   if (error) throw new Error(error.message);
   ratingsCache = null;
@@ -514,4 +520,172 @@ export async function uploadPhotos(folder: string, blobs: Blob[]): Promise<strin
     urls.push(supabase!.storage.from('community').getPublicUrl(path).data.publicUrl);
   }
   return urls;
+}
+
+
+// ---- Guides: pages, booking, favorites, their own customers ----
+
+export async function publicGuides(): Promise<Guide[]> {
+  if (!supabase) return [];
+  const { data } = await supabase.rpc('public_guides');
+  return (data as Guide[]) ?? [];
+}
+
+// Days the guide can't take a trip: their days off and confirmed trips. Only dates, nothing about the trips.
+export async function guideBusy(guideId: string, from: string, days = 400): Promise<Record<string, DayMark>> {
+  if (!supabase) return {};
+  const { data } = await supabase.rpc('guide_busy_days', { p_guide: guideId, p_from: from, p_to: addDays(from, days) });
+  const out: Record<string, DayMark> = {};
+  for (const r of (data as { day: string; why: string }[]) ?? []) out[r.day] = r.why === 'off' ? 'blocked' : 'booked';
+  return out;
+}
+
+export async function guidesFree(from: string, to: string): Promise<string[]> {
+  if (!supabase) return [];
+  const { data } = await supabase.rpc('guides_free', { p_from: from, p_to: to });
+  return ((data as (string | { guides_free: string })[]) ?? []).map((x) => (typeof x === 'string' ? x : x.guides_free));
+}
+
+export async function myFishedGuides(): Promise<string[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc('my_fished_guides');
+  if (error) return [];
+  return ((data as (string | { my_fished_guides: string })[]) ?? []).map((x) => (typeof x === 'string' ? x : x.my_fished_guides));
+}
+
+export async function myReviewToken(guideId: string): Promise<string | null> {
+  const { data, error } = await supabase!.rpc('my_review_token', { p_guide: guideId });
+  return error ? null : ((data as string | null) ?? null);
+}
+
+export async function guidePosts(guideId: string): Promise<Post[]> {
+  if (!supabase) return [];
+  const { data } = await supabase.from('posts').select('*').eq('guide_id', guideId).order('created_at', { ascending: false }).limit(50);
+  return (data as Post[]) ?? [];
+}
+
+export async function guideReviews(guideId: string): Promise<Review[]> {
+  if (!supabase) return [];
+  const { data } = await supabase.from('reviews').select('*').eq('guide_id', guideId).eq('hidden', false).order('created_at', { ascending: false });
+  return (data as Review[]) ?? [];
+}
+
+// Favorite guide: saved on the account, or on this phone when signed out.
+const FAV_KEY = 'pb-fav-guide';
+export function localFavorite(): string | null {
+  try { return typeof localStorage !== 'undefined' ? localStorage.getItem(FAV_KEY) : null; } catch { return null; }
+}
+export async function setFavoriteGuide(id: string | null, signedIn: boolean) {
+  try { if (typeof localStorage !== 'undefined') { if (id) localStorage.setItem(FAV_KEY, id); else localStorage.removeItem(FAV_KEY); } } catch { /* private mode */ }
+  if (signedIn) await saveMyProfile({ favorite_guide_id: id });
+}
+
+// Comments on posts.
+export async function commentsFor(postId: string): Promise<Comment[]> {
+  if (!supabase) return [];
+  const { data } = await supabase.from('post_comments').select('*').eq('post_id', postId).order('created_at');
+  return (data as Comment[]) ?? [];
+}
+export async function addComment(postId: string, body: string) {
+  const { data: u } = await supabase!.auth.getUser();
+  const { error } = await supabase!.from('post_comments').insert({ post_id: postId, author_id: u.user?.id, body: body.trim() });
+  if (error) throw new Error(error.message);
+}
+export async function deleteComment(id: string) {
+  const { error } = await supabase!.from('post_comments').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+export async function pendingComments(): Promise<(Comment & { post: Pick<Post, 'id' | 'body' | 'photos' | 'guide_id'> | null })[]> {
+  if (!supabase) return [];
+  const { data } = await supabase.from('post_comments').select('*, post:posts(id, body, photos, guide_id)').eq('pending', true).order('created_at');
+  return (data as never) ?? [];
+}
+
+// Guide days off.
+export async function myDaysOff(guideId: string): Promise<string[]> {
+  const { data } = await supabase!.from('guide_days_off').select('day').eq('guide_id', guideId);
+  return ((data as { day: string }[]) ?? []).map((d) => d.day);
+}
+export async function setDayOff(guideId: string, day: string, off: boolean) {
+  const { error } = off
+    ? await supabase!.from('guide_days_off').insert({ guide_id: guideId, day })
+    : await supabase!.from('guide_days_off').delete().eq('guide_id', guideId).eq('day', day);
+  if (error) throw new Error(error.message);
+}
+
+// A guide's own customer list. Only that guide sees it (admins see everyone in the main list).
+export type GuideCustomer = { key: string; name: string; phone: string | null; email: string | null; source: string; marketing_sms: boolean; marketing_email: boolean; last_trip: string | null; contact_id: string | null; notes: string | null };
+export async function myGuideCustomers(): Promise<GuideCustomer[]> {
+  const { data, error } = await supabase!.rpc('my_guide_customers');
+  if (error) throw new Error(error.message);
+  return ((data as GuideCustomer[]) ?? []).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+}
+export async function saveGuideCustomer(c: { id?: string; name: string; phone: string; email: string; notes: string; marketing_sms: boolean; marketing_email: boolean }) {
+  const { data: u } = await supabase!.auth.getUser();
+  const row = { name: c.name.trim(), phone: c.phone.trim() || null, email: c.email.trim().toLowerCase() || null, notes: c.notes.trim() || null, guide_id: u.user?.id,
+    marketing_sms: c.marketing_sms, marketing_email: c.marketing_email, consent_at: c.marketing_sms || c.marketing_email ? new Date().toISOString() : null, updated_at: new Date().toISOString() };
+  const { error } = c.id ? await supabase!.from('customer_contacts').update(row).eq('id', c.id) : await supabase!.from('customer_contacts').insert(row);
+  if (error) throw new Error(error.message);
+}
+export async function sendGuideMessage(m: { title: string; body: string; text: boolean; email: boolean }) {
+  const { data, error } = await supabase!.rpc('send_guide_message', { p_title: m.title, p_body: m.body, p_text: m.text, p_email: m.email });
+  if (error) throw new Error(error.message);
+  return data as number;
+}
+
+// Guide sign-up: ask for a guide page, and the admin's approve or deny.
+export async function requestGuidePage() {
+  const { error } = await supabase!.rpc('request_guide_page');
+  if (error) throw new Error(error.message);
+}
+export async function guideSignups(): Promise<Profile[]> {
+  const { data } = await supabase!.from('profiles').select('*').not('guide_requested_at', 'is', null).order('guide_requested_at');
+  return (data as Profile[]) ?? [];
+}
+export async function approveGuide(id: string, ok: boolean) {
+  const { error } = await supabase!.rpc('approve_guide', { p_id: id, p_ok: ok });
+  if (error) throw new Error(error.message);
+}
+
+// Price for a guided trip and people per boat (app settings, easy to change).
+export async function guidePricing(): Promise<{ price: number; perBoat: number }> {
+  if (!supabase) return { price: 700, perBoat: 4 };
+  const { data } = await supabase.from('app_settings').select('key, value').in('key', ['guide_trip_price', 'guests_per_boat']);
+  const m = Object.fromEntries(((data as { key: string; value: string }[]) ?? []).map((r) => [r.key, r.value]));
+  return { price: Number(m.guide_trip_price) || 700, perBoat: Number(m.guests_per_boat) || 4 };
+}
+
+// Extra boats: who's on each boat, who's free to take one, and asking one (or a random one).
+export type BoatRow = { assignment_id: string; assignee_id: string; name: string; photo_url: string | null; job: string; status: 'pending' | 'accepted' | 'declined'; note: string | null };
+export async function bookingBoats(bookingId: string): Promise<BoatRow[]> {
+  const { data, error } = await supabase!.rpc('booking_boats', { p_booking: bookingId });
+  return error ? [] : ((data as BoatRow[]) ?? []);
+}
+export async function boatGuideOptions(bookingId: string): Promise<{ id: string; full_name: string; photo_url: string | null; home_town: string | null }[]> {
+  const { data, error } = await supabase!.rpc('boat_guide_options', { p_booking: bookingId });
+  if (error) throw new Error(error.message);
+  return (data as never) ?? [];
+}
+export async function addBoatGuide(bookingId: string, guideId: string | null) {
+  const { data, error } = await supabase!.rpc('add_boat_guide', { p_booking: bookingId, p_guide: guideId });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+// Sponsor ads in Community.
+export async function sponsors(all = false): Promise<Sponsor[]> {
+  if (!supabase) return [];
+  let q = supabase.from('sponsors').select('*').order('sort').order('created_at');
+  if (!all) q = q.eq('active', true);
+  const { data } = await q;
+  return (data as Sponsor[]) ?? [];
+}
+export async function saveSponsor(s: Partial<Sponsor> & { name: string }) {
+  const { id, ...rest } = s;
+  const { error } = id ? await supabase!.from('sponsors').update(rest).eq('id', id) : await supabase!.from('sponsors').insert(rest);
+  if (error) throw new Error(error.message);
+}
+export async function removeSponsor(id: string) {
+  const { error } = await supabase!.from('sponsors').delete().eq('id', id);
+  if (error) throw new Error(error.message);
 }

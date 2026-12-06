@@ -11,7 +11,7 @@ import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, OptIn, P, Page, Row
 import {
   addTeamMember, allAreas, assign, assignmentsFor, customers, decideBooking, hostBookings, hostCalendar, hostListings, revealTin, saveArea,
   saveBay, saveSetting, getSetting, announcementAudience, sendAnnouncement, setRole, slugify, team, toggleBlocked, unassign, waiversFor, waiverText, type PendingMember,
-  pendingCommunityCount, approvalQueue, updateBooking, addWaiver, updateWaiver, deleteWaiver, guestContacts, uploadPhotos, type GuestContact, addedCustomers, saveAddedCustomer, removeAddedCustomer, type AddedCustomer,
+  pendingCommunityCount, approvalQueue, pendingComments, moderate, guideSignups, approveGuide, sponsors, saveSponsor, removeSponsor, updateBooking, addWaiver, updateWaiver, deleteWaiver, guestContacts, uploadPhotos, type GuestContact, addedCustomers, saveAddedCustomer, removeAddedCustomer, type AddedCustomer,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { addDays, iso, money, niceDate, rateLabel } from '../../lib/format';
@@ -23,7 +23,7 @@ import {
 } from '../../lib/types';
 import { STATUS } from '../account';
 
-type Tab = 'overview' | 'email' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
+type Tab = 'overview' | 'sponsors' | 'email' | 'bookings' | 'calendar' | 'map' | 'listings' | 'houses' | 'trips' | 'approvals' | 'team' | 'customers' | 'waivers' | 'areas' | 'settings';
 type BookingRow = Booking & { listing: Listing | null };
 type Ctx = { bookings: BookingRow[]; listings: Listing[]; assignments: Assignment[]; people: Profile[]; waivers: Waiver[]; reload: () => void; isAdmin: boolean; go: (t: Tab) => void };
 
@@ -59,7 +59,7 @@ export default function HostDashboard() {
   const pending = bookings.filter((b) => b.status === 'requested');
   const tabs: [Tab, string][] = isAdmin ? [
     ['overview', 'Overview'], ['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['houses', 'Houses'], ['trips', 'Fishing guides'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`],
-    ['calendar', 'Calendar'], ['email', 'Email'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'],
+    ['calendar', 'Calendar'], ['email', 'Email'], ['team', 'Team'], ['customers', 'Customer list'], ['map', 'Map'], ['waivers', 'Waivers'], ['areas', 'Areas'], ['settings', 'Settings'], ['sponsors', 'Sponsor ads'],
   ] : [['overview', 'Overview'], ['bookings', `Bookings${pending.length ? ` (${pending.length})` : ''}`], ['calendar', 'Calendar'], ['listings', 'Listings']];
   const ctx: Ctx = { bookings, listings, assignments, people, waivers, reload: load, isAdmin, go: setTab };
   return (
@@ -82,6 +82,7 @@ export default function HostDashboard() {
       {tab === 'waivers' && isAdmin ? <Waivers {...ctx} /> : null}
       {tab === 'areas' && isAdmin ? <Areas /> : null}
       {tab === 'settings' && isAdmin ? <Settings {...ctx} /> : null}
+      {tab === 'sponsors' && isAdmin ? <Sponsors /> : null}
     </Page>
   );
 }
@@ -129,9 +130,10 @@ function Overview({ bookings, assignments, waivers, go, isAdmin, listings, peopl
         <Card style={{ gap: 8 }}>
           <Eyebrow>Other tools</Eyebrow>
           <Row gap={8}>
-            {([['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['bookings', `Booking requests${pending.length ? ` (${pending.length})` : ''}`], ['waivers', 'All waivers'], ['team', 'Team'], ['map', 'Map'], ['areas', 'Areas'], ['settings', 'Settings']] as [Tab, string][])
+            {([['approvals', `Approvals${toApprove ? ` (${toApprove})` : ''}`], ['bookings', `Booking requests${pending.length ? ` (${pending.length})` : ''}`], ['waivers', 'All waivers'], ['team', 'Team'], ['map', 'Map'], ['areas', 'Areas'], ['settings', 'Settings'], ['sponsors', 'Sponsor ads']] as [Tab, string][])
               .map(([k, label]) => <Chip key={k} label={label} onPress={() => go(k)} />)}
             <Chip label="Guide view" onPress={() => router.push('/guide' as never)} />
+            <Chip label="Guides page" onPress={() => router.push('/guides' as never)} />
           </Row>
         </Card>
       ) : null}
@@ -422,12 +424,41 @@ function MapTab({ listings }: { listings: Listing[] }) {
 // Community posts and reviews waiting for an admin, plus the latest ones denied and why.
 function Approvals({ onChange }: { onChange: () => void }) {
   const [q, setQ] = useState<Awaited<ReturnType<typeof approvalQueue>> | null>(null);
-  const load = useCallback(() => { approvalQueue().then(setQ); onChange(); }, [onChange]);
-  useEffect(() => { approvalQueue().then(setQ); }, []);
+  const [cm, setCm] = useState<Awaited<ReturnType<typeof pendingComments>>>([]);
+  const [signups, setSignups] = useState<Profile[]>([]);
+  const [err, setErr] = useState('');
+  const fetchAll = useCallback(() => { approvalQueue().then(setQ); pendingComments().then(setCm); guideSignups().then(setSignups); }, []);
+  const load = useCallback(() => { fetchAll(); onChange(); }, [fetchAll, onChange]);
+  useEffect(fetchAll, [fetchAll]);
+  const act = async (fn: () => Promise<void>) => { setErr(''); try { await fn(); load(); } catch (e) { setErr((e as Error).message); } };
   if (!q) return <P muted>Loading…</P>;
   return (
     <View style={{ gap: 14, maxWidth: 620 }}>
-      <P muted>New community photos, posts and trip reviews wait here until you or Jason approve them. Deny asks for a reason, which is kept and sent to the person who posted it.</P>
+      <P muted>New guides, community photos, posts, comments and trip reviews wait here until you or Jason approve them. Deny asks for a reason, which is kept and sent to the person who posted it.</P>
+      {err ? <Notice tone="bad">{err}</Notice> : null}
+      {signups.length ? (
+        <>
+          <H2 style={{ marginTop: 0 }}>{`New guides (${signups.length})`}</H2>
+          {signups.map((p) => (
+            <Card key={p.id} style={{ gap: 6 }}>
+              <Text style={{ fontWeight: '800', fontSize: 16, color: colors.navy }}>{p.full_name || p.email}</Text>
+              <P muted>{[p.email, p.phone, p.guide_requested_at ? `asked ${niceDate(p.guide_requested_at.slice(0, 10))}` : null].filter(Boolean).join(' · ')}</P>
+              <P muted style={{ fontSize: 13 }}>Approving gives them a guide page, their own jobs and customer list, and the W-9 at first sign-in.</P>
+              <Row gap={8}>
+                <Button small title="Approve guide" onPress={() => act(() => approveGuide(p.id, true))} />
+                <Button small kind="ghost" title="Deny" onPress={() => act(() => approveGuide(p.id, false))} />
+              </Row>
+            </Card>
+          ))}
+        </>
+      ) : null}
+      {cm.length ? (
+        <>
+          <H2 style={{ marginTop: 0 }}>{`Comments (${cm.length})`}</H2>
+          {cm.map((c) => <CommentApproval key={c.id} c={c} onDone={load} />)}
+        </>
+      ) : null}
+      {cm.length || signups.length ? <H2 style={{ marginTop: 0 }}>Posts and reviews</H2> : null}
       {q.waiting.length ? q.waiting.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} isAdmin onChanged={load} />)
         : <Card><Text style={{ fontWeight: '700', color: colors.navy }}>All caught up. Nothing waiting.</Text></Card>}
       {q.denied.length ? (
@@ -444,6 +475,95 @@ function Approvals({ onChange }: { onChange: () => void }) {
           ))}
         </>
       ) : null}
+    </View>
+  );
+}
+
+function CommentApproval({ c, onDone }: { c: Awaited<ReturnType<typeof pendingComments>>[number]; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const [denying, setDenying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async (ok: boolean) => {
+    setBusy(true); setErr('');
+    try { await moderate('comment', c.id, ok, reason); onDone(); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <Card style={{ gap: 6 }}>
+      <Text style={{ fontWeight: '800', color: colors.navy }}>{`${c.author_name}${c.author_badge ? ` · ${c.author_badge}` : ''}`}</Text>
+      <P>{c.body}</P>
+      {c.post ? (
+        <Row gap={8}>
+          {c.post.photos[0] ? <Image source={{ uri: c.post.photos[0] }} style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: colors.busy }} /> : null}
+          <Text style={{ color: colors.muted, fontSize: 13, flex: 1 }} numberOfLines={2}>{`On the post: ${c.post.body || 'photo'}`}</Text>
+        </Row>
+      ) : null}
+      {denying ? <Field label="Why are you denying it?" value={reason} onChangeText={setReason} maxLength={300} /> : null}
+      {err ? <Notice tone="bad">{err}</Notice> : null}
+      <Row gap={8}>
+        {denying ? <Button small kind="danger" title="Deny it" busy={busy} disabled={!reason.trim()} onPress={() => go(false)} /> : <Button small title="Approve" busy={busy} onPress={() => go(true)} />}
+        <Button small kind="ghost" title={denying ? 'Back' : 'Deny'} onPress={() => setDenying(!denying)} />
+      </Row>
+    </Card>
+  );
+}
+
+// Small sponsor ads that show between Community posts (boat builders, tackle shops, outfitters).
+function Sponsors() {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof sponsors>>>([]);
+  const [f, setF] = useState({ id: '', name: '', blurb: '', link_url: '', image_url: '' });
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const load = useCallback(() => { sponsors(true).then(setRows); }, []);
+  useEffect(load, [load]);
+  const save = async () => {
+    setErr('');
+    if (!f.name.trim()) return setErr('Add the company name.');
+    let link = f.link_url.trim();
+    if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
+    setBusy(true);
+    try {
+      let image = f.image_url || null;
+      if (photo.length) [image] = await uploadPhotos('sponsors', [photo[0].blob]);
+      await saveSponsor({ ...(f.id ? { id: f.id } : {}), name: f.name.trim(), blurb: f.blurb.trim() || null, link_url: link || null, image_url: image, active: true });
+      setF({ id: '', name: '', blurb: '', link_url: '', image_url: '' }); setPhoto([]); load();
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <View style={{ gap: 12, maxWidth: 620 }}>
+      <P muted>Sponsor ads show as a small card between Community posts. Add the company, a short line, their logo or a photo, and their website.</P>
+      <Card>
+        <H2 style={{ marginTop: 0 }}>{f.id ? 'Edit sponsor' : 'Add a sponsor'}</H2>
+        <Field label="Company" placeholder="Boat builder, tackle shop…" value={f.name} onChangeText={(t) => setF({ ...f, name: t })} />
+        <Field label="Short line" placeholder="Built for the Texas coast" value={f.blurb} onChangeText={(t) => setF({ ...f, blurb: t })} maxLength={140} />
+        <Field label="Website" autoCapitalize="none" placeholder="example.com" value={f.link_url} onChangeText={(t) => setF({ ...f, link_url: t })} />
+        <Text style={{ fontWeight: '700', color: colors.muted, marginBottom: 6 }}>Logo or photo</Text>
+        <Row gap={10} style={{ marginBottom: 10 }}>
+          {f.image_url && !photo.length ? <Image source={{ uri: f.image_url }} style={{ width: 84, height: 84, borderRadius: 8 }} /> : null}
+          <PhotoPicker value={photo} onChange={setPhoto} max={1} />
+        </Row>
+        {err ? <Notice tone="bad">{err}</Notice> : null}
+        <Row gap={8}>
+          <Button title={f.id ? 'Save' : 'Add sponsor'} onPress={save} busy={busy} />
+          {f.id ? <Button title="Cancel" kind="ghost" onPress={() => { setF({ id: '', name: '', blurb: '', link_url: '', image_url: '' }); setPhoto([]); }} /> : null}
+        </Row>
+      </Card>
+      {rows.map((r) => (
+        <Card key={r.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {r.image_url ? <Image source={{ uri: r.image_url }} style={{ width: 52, height: 52, borderRadius: 8 }} /> : null}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontWeight: '800', color: colors.navy }} numberOfLines={1}>{r.name}</Text>
+            <P muted style={{ fontSize: 13 }}>{`${r.active ? 'Showing' : 'Paused'}${r.link_url ? ` · ${r.link_url}` : ''}`}</P>
+          </View>
+          <Button small kind="ghost" title="Edit" onPress={() => setF({ id: r.id, name: r.name, blurb: r.blurb ?? '', link_url: r.link_url ?? '', image_url: r.image_url ?? '' })} />
+          <Button small kind="ghost" title={r.active ? 'Pause' : 'Show'} onPress={() => saveSponsor({ id: r.id, name: r.name, active: !r.active }).then(load)} />
+          <Button small kind="danger" title="Remove" onPress={() => removeSponsor(r.id).then(load)} />
+        </Card>
+      ))}
+      {!rows.length ? <P muted>No sponsors yet.</P> : null}
     </View>
   );
 }
@@ -950,7 +1070,7 @@ function CustomerTrips({ id, email, phone, bookings, waivers, reload }: { id: st
   );
 }
 
-function Customers({ bookings, waivers, reload }: Ctx) {
+function Customers({ bookings, waivers, reload, people }: Ctx) {
   const [open, setOpen] = useState<string | null>(null);
   const [rows, setRows] = useState<Profile[]>([]);
   const [extra, setExtra] = useState<GuestContact[]>([]);
@@ -976,7 +1096,7 @@ function Customers({ bookings, waivers, reload }: Ctx) {
     const head = ['Name', 'Email', 'Phone', 'Home city', 'Emails OK', 'Texts OK', 'Account', 'Joined', 'Last booking'];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [head, ...shown.map((p) => [p.name, p.email, p.phone, p.city, p.mEmail ? 'yes' : 'no', p.mSms ? 'yes' : 'no',
-      p.account ? 'yes' : p.added ? 'added by admin' : 'guest checkout', p.joined?.slice(0, 10), p.last?.slice(0, 10)])].map((r) => r.map(q).join(',')).join('\n');
+      p.account ? 'yes' : p.added?.guide_id ? 'added by a guide' : p.added ? 'added by admin' : 'guest checkout', p.joined?.slice(0, 10), p.last?.slice(0, 10)])].map((r) => r.map(q).join(',')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a.download = `premier-booking-customers-${filter}.csv`;
@@ -1012,7 +1132,7 @@ function Customers({ bookings, waivers, reload }: Ctx) {
             {p.email ? <Pressable onPress={() => Linking.openURL(`mailto:${p.email}`)}><Text style={{ color: colors.water, fontWeight: '700' }}>Email</Text></Pressable> : null}
           </Row>
           {p.added?.notes ? <P style={{ fontSize: 14 }}>{p.added.notes}</P> : null}
-          <P muted style={{ fontSize: 13 }}>{`${p.mEmail ? 'Emails OK' : 'No deal emails'} · ${p.mSms ? 'Texts OK' : 'No deal texts'}${p.account ? '' : p.added ? ' · added by you' : ' · booked as a guest'}${p.last ? ` · last request ${p.last.slice(0, 10)}` : ''}`}</P>
+          <P muted style={{ fontSize: 13 }}>{`${p.mEmail ? 'Emails OK' : 'No deal emails'} · ${p.mSms ? 'Texts OK' : 'No deal texts'}${p.account ? '' : p.added?.guide_id ? ` · ${people.find((x) => x.id === p.added!.guide_id)?.full_name || 'a guide'}'s customer` : p.added ? ' · added by the office' : ' · booked as a guest'}${p.last ? ` · last request ${p.last.slice(0, 10)}` : ''}`}</P>
           {p.added && form !== null && form !== 'new' && form.id === p.added.id
             ? <AddCustomerForm customer={p.added} onDone={() => { setForm(null); loadAdded(); }} onCancel={() => setForm(null)} />
             : p.added ? <View style={{ alignSelf: 'flex-start' }}><Button small kind="ghost" title="Edit" onPress={() => setForm(p.added)} /></View> : null}

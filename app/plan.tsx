@@ -5,13 +5,15 @@ import { Pressable, Text, View } from 'react-native';
 import { DateField } from '../components/DateField';
 import { Photo } from '../components/ListingCard';
 import { Button, Card, Eyebrow, H1, H2, Notice, P, Page, Row, Seo } from '../components/ui';
-import { liveCatalog, type InquiryItem } from '../lib/api';
+import { busyDays, guidesFree, liveCatalog, localFavorite, myFishedGuides, publicGuides, type InquiryItem } from '../lib/api';
+import { callName, GuideAvatar, GuideStars, sortGuides } from '../components/Guides';
+import { useAuth } from '../lib/auth';
 import { InquiryForm } from '../components/InquiryForm';
 import { catalog } from '../lib/catalog';
-import { addDays, niceDate } from '../lib/format';
+import { addDays, listingPath, niceDate } from '../lib/format';
 import { boatsNeeded, decodeItems, encodeItems, LIKES, makePlans, swapOptions, WHO, type Answers, type Like, type Plan, type PlanItem, type Who } from '../lib/plan';
 import { colors, radius } from '../lib/theme';
-import type { Area, Listing } from '../lib/types';
+import type { Area, Guide, Listing } from '../lib/types';
 
 type Q = { area?: string; who?: string; g?: string; like?: string; from?: string; n?: string; stay?: string; flex?: string; plan?: string; it?: string; step?: string };
 
@@ -260,6 +262,9 @@ function PlanCard({ plan, a, onPick }: { plan: Plan; a: Answers; onPick: () => v
 function PlanDetail({ plan, a, listings, set, back }: { plan: Plan; a: Answers; listings: Listing[]; set: (p: Partial<Q>) => void; back: () => void }) {
   const [swapping, setSwapping] = useState<PlanItem | null>(null);
   const [sent, setSent] = useState<{ guest: { email: string } | null } | null>(null);
+  const [guide, setGuide] = useState<Guide | null>(null); // null: pick a guide for me
+  const fishingDays = plan.items.filter((i) => i.listing.category === 'fishing').map((i) => i.day);
+  const lastDay = Math.max(0, ...plan.items.map((i) => i.day));
 
   const save = (items: PlanItem[]) => set({ it: encodeItems(items) });
   const here = typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/plan';
@@ -269,6 +274,7 @@ function PlanDetail({ plan, a, listings, set, back }: { plan: Plan; a: Answers; 
       `Trip plan: ${plan.name}.`, `${WHO[a.who].label}, ${a.guests} people.`,
       a.likes.length ? `Likes: ${a.likes.map((l) => LIKES[l].label.toLowerCase()).join(', ')}.` : '',
       a.flexible ? 'Dates are flexible.' : '',
+      fishingDays.length ? (guide ? `Guide: ${guide.full_name}.` : 'Guide: pick one for me.') : '',
       ...plan.items.filter((i) => boatsNeeded(i.listing, a.guests) > 1).map((i) => `${i.listing.title}: about ${boatsNeeded(i.listing, a.guests)} boats.`),
       extra,
     ].filter(Boolean).join(' ');
@@ -276,7 +282,8 @@ function PlanDetail({ plan, a, listings, set, back }: { plan: Plan; a: Answers; 
     if (plan.stay) out.push({ listing_id: plan.stay.id, start_date: a.from, end_date: addDays(a.from, a.nights), start_time: null, guests: a.guests, notes: summary });
     for (const i of plan.items) {
       const d = addDays(a.from, i.day);
-      out.push({ listing_id: i.listing.id, start_date: d, end_date: d, start_time: i.time, guests: a.guests, notes: summary });
+      out.push({ listing_id: i.listing.id, start_date: d, end_date: d, start_time: i.time, guests: a.guests, notes: summary,
+        ...(guide && i.listing.category === 'fishing' ? { guide_id: guide.id } : {}) });
     }
     return out;
   };
@@ -320,6 +327,11 @@ function PlanDetail({ plan, a, listings, set, back }: { plan: Plan; a: Answers; 
         </Card>
       ) : null}
 
+      {a.from && plan.stay ? <HouseCheck stay={plan.stay} from={a.from} nights={a.nights} listings={listings} /> : null}
+      {a.from && fishingDays.length ? (
+        <GuidePicker from={addDays(a.from, Math.min(...fishingDays))} to={addDays(a.from, Math.max(...fishingDays))} value={guide} onChange={setGuide} />
+      ) : null}
+      {!a.from && fishingDays.length ? <P muted style={{ marginTop: 12 }}>Pick your day below to see which guides are free.</P> : null}
       <H2>Book your trip today</H2>
       <Card>
         {!a.from ? <Notice>{"Add the day you arrive so we can check it."}</Notice> : null}
@@ -330,6 +342,84 @@ function PlanDetail({ plan, a, listings, set, back }: { plan: Plan; a: Answers; 
       </Card>
       <View style={{ marginTop: 12 }}><Button title="See other ideas" kind="ghost" onPress={back} /></View>
     </>
+  );
+}
+
+// Guides free on the trip's fishing days. The customer's own guide (favorite or fished with) always comes first.
+function GuidePicker({ from, to, value, onChange }: { from: string; to: string; value: Guide | null; onChange: (g: Guide | null) => void }) {
+  const { session, profile } = useAuth();
+  const [all, setAll] = useState<Guide[] | null>(null);
+  const [free, setFree] = useState<string[]>([]);
+  const [fished, setFished] = useState<string[]>([]);
+  const fav = profile?.favorite_guide_id ?? localFavorite();
+  useEffect(() => { publicGuides().then(setAll); }, []);
+  useEffect(() => { if (session) myFishedGuides().then(setFished); }, [session]);
+  useEffect(() => {
+    let live = true;
+    guidesFree(from, to).then((ids) => { if (!live) return; setFree(ids); });
+    return () => { live = false; };
+  }, [from, to]);
+  // Their guide is preselected when free those days.
+  useEffect(() => {
+    if (!all || value) return;
+    const mine = all.find((g) => g.id === fav && free.includes(g.id));
+    if (mine) onChange(mine);
+  }, [all, free, fav]);
+  useEffect(() => { if (value && free.length && !free.includes(value.id)) onChange(null); }, [free]);
+  if (!all || !all.length) return null;
+  const sorted = sortGuides(all, fav, fished);
+  const mineBusy = sorted.filter((g) => (g.id === fav || fished.includes(g.id)) && !free.includes(g.id));
+  const open = sorted.filter((g) => free.includes(g.id));
+  return (
+    <>
+      <H2>{`Your guide${from === to ? ` for ${niceDate(from)}` : ''}`}</H2>
+      <View style={{ gap: 8 }}>
+        <Choice title="Pick a guide for me" sub="Haven't fished here before? We'll match you with a great guide." active={!value} onPress={() => onChange(null)} />
+        {open.map((g) => (
+          <Pressable key={g.id} onPress={() => onChange(g)} accessibilityRole="button" accessibilityState={{ selected: value?.id === g.id }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius + 4, borderWidth: 2,
+              borderColor: value?.id === g.id ? colors.navy : colors.line, backgroundColor: value?.id === g.id ? '#eaf2f5' : '#fff' }}>
+            <GuideAvatar guide={g} size={48} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              {g.id === fav || fished.includes(g.id) ? <Text style={{ fontSize: 12, fontWeight: '800', color: colors.water, textTransform: 'uppercase' }}>{g.id === fav ? 'Your guide' : 'You fished with them'}</Text> : null}
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.navy }} numberOfLines={1}>{g.full_name}</Text>
+              {g.home_town ? <Text style={{ color: colors.muted, fontSize: 13 }} numberOfLines={1}>{g.home_town}</Text> : null}
+              <GuideStars g={g} size={12} />
+            </View>
+            <Ionicons name={value?.id === g.id ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={value?.id === g.id ? colors.navy : colors.muted} />
+          </Pressable>
+        ))}
+        {mineBusy.map((g) => (
+          <Notice key={g.id}>{`${g.full_name} is booked those days. To fish with ${callName(g.full_name)}, pick a day open on their calendar.`}</Notice>
+        ))}
+        {mineBusy.length ? <Row>{mineBusy.map((g) => <Button key={g.id} small kind="secondary" title={`See ${callName(g.full_name)}'s open days`} href={`/guides/${g.id}?book=1`} />)}</Row> : null}
+        {!open.length ? <P muted>No guides show open those days on the app yet. Send the request and the office will line one up.</P> : null}
+      </View>
+    </>
+  );
+}
+
+// Is the house open for those nights? If not, say so and show the houses that are.
+function HouseCheck({ stay, from, nights, listings }: { stay: Listing; from: string; nights: number; listings: Listing[] }) {
+  const [state, setState] = useState<{ ok: boolean; others: Listing[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const nightsOf = Array.from({ length: Math.max(1, nights) }, (_, i) => addDays(from, i));
+    const isFree = async (l: Listing) => { const b = await busyDays(l.id, from, nights + 1); return nightsOf.every((d) => !b[d] || b[d] === 'requested'); };
+    (async () => {
+      const ok = await isFree(stay);
+      const others = ok ? [] : (await Promise.all(listings.filter((l) => l.kind === 'stay' && l.published && l.id !== stay.id).map(async (l) => ((await isFree(l)) ? l : null)))).filter(Boolean) as Listing[];
+      if (live) setState({ ok, others });
+    })();
+    return () => { live = false; };
+  }, [stay.id, from, nights]);
+  if (!state) return null;
+  if (state.ok) return <Row gap={6} style={{ marginTop: 12 }}><Ionicons name="checkmark-circle" size={18} color={colors.good} /><Text style={{ color: colors.text }}>{`${stay.title} is open for those nights.`}</Text></Row>;
+  return (
+    <View style={{ marginTop: 12, gap: 6 }}>
+      <Notice tone="bad">{`${stay.title} is booked for some of those nights. Try other dates${state.others.length ? ' or one of these open houses' : ''}.`}</Notice>
+      {state.others.map((l) => <Button key={l.id} small kind="secondary" title={`${l.title} is open`} href={listingPath(l)} />)}
+    </View>
   );
 }
 

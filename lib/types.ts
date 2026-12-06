@@ -64,16 +64,32 @@ export type Booking = {
   created_at: string;
   review_token?: string;
   review_asked_at?: string | null;
+  guide_id?: string | null;
+  boats?: number | null;
 };
 
 export type Post = {
   id: string; author_id: string; author_name: string; author_badge: string | null; body: string; photos: string[];
   listing_id: string | null; hidden: boolean; pending?: boolean; created_at: string;
   deny_reason?: string | null; decided_at?: string | null;
+  guide_id?: string | null; in_community?: boolean;
 };
 
+export type Comment = {
+  id: string; post_id: string; author_id: string; author_name: string; author_badge: string | null; body: string;
+  hidden: boolean; pending: boolean; deny_reason: string | null; created_at: string;
+};
+
+// A guide as customers see them (no phone or email).
+export type Guide = {
+  id: string; full_name: string; bio: string | null; photo_url: string | null; home_town: string | null; fishing_waters: string | null;
+  avg: number | null; count: number;
+};
+
+export type Sponsor = { id: string; name: string; blurb: string | null; image_url: string | null; link_url: string | null; active: boolean; sort: number };
+
 export type Review = {
-  id: string; listing_id: string; author_name: string; stars: number; body: string; photos: string[]; hidden: boolean; pending?: boolean;
+  id: string; listing_id: string; guide_id?: string | null; author_name: string; stars: number; body: string; photos: string[]; hidden: boolean; pending?: boolean;
   created_at: string; updated_at?: string; deny_reason?: string | null; decided_at?: string | null;
 };
 
@@ -108,6 +124,11 @@ export type Profile = {
   boat: string | null;
   emergency_contact: string | null;
   onboarded_at: string | null;
+  home_town?: string | null;
+  fishing_waters?: string | null;
+  welcome_message?: string | null;
+  favorite_guide_id?: string | null;
+  guide_requested_at?: string | null;
 };
 
 export const TEAM_TYPES = { guide: 'Guide', house_owner: 'House owner', staff: 'Staff' } as const;

@@ -2,8 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { deletePost, moderate, reviewsFor, setHidden, type FeedItem } from '../lib/api';
-import type { Review } from '../lib/types';
+import { addComment, commentsFor, deleteComment, deletePost, moderate, reviewsFor, setHidden, type FeedItem } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import type { Comment, Review } from '../lib/types';
 import { catalog } from '../lib/catalog';
 import { listingPath } from '../lib/format';
 import { pickImages, shrink } from '../lib/photos';
@@ -138,7 +139,8 @@ function SmallBtn({ icon, label, onPress }: { icon: string; label: string; onPre
 }
 
 // One post or review in the feed.
-export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?: string; isAdmin?: boolean; onChanged?: () => void }) {
+export function FeedCard({ item, me, isAdmin, onChanged, commentsOpen, pageOwner }: { item: FeedItem; me?: string; isAdmin?: boolean; onChanged?: () => void; commentsOpen?: boolean; pageOwner?: string | null }) {
+  const [talk, setTalk] = useState(Boolean(commentsOpen));
   const listing = item.listing_id ? catalog.listings.find((l) => l.id === item.listing_id) : null;
   const [busy, setBusy] = useState(false);
   const mine = item.type === 'post' && me && item.author_id === me;
@@ -176,6 +178,13 @@ export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?
       {isAdmin && item.pending ? <Decide item={item} onDone={() => onChanged?.()} /> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         {item.hidden ? null : <ShareButton item={item} />}
+        {item.type === 'post' && !item.hidden ? (
+          <Pressable onPress={() => setTalk(!talk)} hitSlop={8} accessibilityRole="button"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, backgroundColor: talk ? colors.navy : colors.shallows }}>
+            <Ionicons name="chatbubble-outline" size={17} color={talk ? '#fff' : colors.navy} />
+            <Text style={{ color: talk ? '#fff' : colors.navy, fontWeight: '800', fontSize: 14 }}>Comment</Text>
+          </Pressable>
+        ) : null}
         {listing ? (
           <Link href={listingPath(listing) as never}><Text style={{ color: colors.water, fontWeight: '700', fontSize: 14 }}>{listing.kind === 'stay' ? 'See the house' : 'See this trip'}</Text></Link>
         ) : null}
@@ -183,6 +192,68 @@ export function FeedCard({ item, me, isAdmin, onChanged }: { item: FeedItem; me?
         {isAdmin && !item.pending ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => setHidden(item.type, item.id, !item.hidden))}>{item.hidden ? 'Show' : 'Hide'}</Text> : null}
         {mine && !isAdmin ? <Text style={{ color: colors.muted, fontWeight: '700' }} onPress={() => !busy && run(() => deletePost(item.id))}>Delete</Text> : null}
       </View>
+      {talk && item.type === 'post' ? <Comments postId={item.id} pageOwner={pageOwner ?? item.guide_id ?? null} /> : null}
+    </View>
+  );
+}
+
+// Comments under a post. Anyone signed in can comment; it shows once an admin approves it (the writer sees it right away).
+export function Comments({ postId, pageOwner }: { postId: string; pageOwner?: string | null }) {
+  const { session, isAdmin } = useAuth();
+  const me = session?.user.id;
+  const [rows, setRows] = useState<Comment[] | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
+  const load = () => { commentsFor(postId).then(setRows); };
+  useEffect(load, [postId, me]);
+  const send = async () => {
+    setBusy(true); setErr('');
+    try { await addComment(postId, text); setText(''); setSent(!isAdmin); load(); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 }}>
+      {rows === null ? <Text style={{ color: colors.muted }}>Loading comments…</Text> : null}
+      {(rows ?? []).filter((c) => !c.hidden || c.author_id === me || isAdmin).map((c) => (
+        <View key={c.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.water, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>{(c.author_name || '?').slice(0, 1).toUpperCase()}</Text>
+          </View>
+          <View style={{ flex: 1, backgroundColor: '#f1f5f7', borderRadius: 12, paddingVertical: 7, paddingHorizontal: 10, opacity: c.hidden ? 0.7 : 1 }}>
+            <Text style={{ fontWeight: '800', color: colors.navy, fontSize: 14 }}>
+              {c.author_name}{c.author_badge ? <Text style={{ color: colors.water, fontWeight: '700', fontSize: 12 }}>{`  ${c.author_badge}`}</Text> : null}
+              <Text style={{ color: colors.muted, fontWeight: '400', fontSize: 12 }}>{`  ${timeAgo(c.created_at)}`}</Text>
+            </Text>
+            <Text style={{ color: colors.text, fontSize: 15, lineHeight: 21 }}>{c.body}</Text>
+            {c.pending ? <Text style={{ color: '#8a6100', fontSize: 12, fontWeight: '700' }}>{isAdmin ? 'Waiting for approval (Approvals tab)' : 'Waiting for approval. Only you can see it for now.'}</Text> : null}
+            {c.deny_reason && c.hidden && !c.pending ? <Text style={{ color: '#8f2d22', fontSize: 12, fontWeight: '700' }}>{`Not approved: ${c.deny_reason}`}</Text> : null}
+          </View>
+          {c.author_id === me || isAdmin || (pageOwner && pageOwner === me) ? (
+            <Pressable onPress={() => deleteComment(c.id).then(load).catch(() => {})} hitSlop={8} accessibilityLabel="Delete comment" style={{ padding: 4 }}>
+              <Ionicons name="trash-outline" size={16} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
+      {rows && !rows.length ? <Text style={{ color: colors.muted, fontSize: 14 }}>No comments yet.</Text> : null}
+      {session ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+          <TextInput value={text} onChangeText={setText} placeholder="Write a comment…" placeholderTextColor="#98a3ad" maxLength={1000} multiline
+            style={{ flex: 1, minHeight: 42, borderWidth: 1, borderColor: colors.line, borderRadius: 21, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, color: colors.text, backgroundColor: '#fff', outlineStyle: 'none' } as never} />
+          <Pressable onPress={send} disabled={busy || !text.trim()} accessibilityRole="button" accessibilityLabel="Send comment"
+            style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', opacity: busy || !text.trim() ? 0.45 : 1 }}>
+            <Ionicons name="send" size={18} color="#fff" />
+          </Pressable>
+        </View>
+      ) : (
+        <Text style={{ color: colors.muted, fontSize: 14 }}>
+          <Link href={'/sign-in?next=/community' as never}><Text style={{ color: colors.water, fontWeight: '700' }}>Sign in</Text></Link>{' to comment.'}
+        </Text>
+      )}
+      {sent ? <Text style={{ color: colors.muted, fontSize: 13 }}>Thanks! Your comment shows for everyone once it's approved.</Text> : null}
+      {err ? <Notice tone="bad">{err}</Notice> : null}
     </View>
   );
 }

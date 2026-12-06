@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { Notifications } from '../components/Notifications';
 import { Button, Card, Eyebrow, Field, H1, H2, Notice, P, Page, Row, Seo } from '../components/ui';
-import { cancelBooking, myBookings, saveMyProfile, waiversFor } from '../lib/api';
+import { cancelBooking, localFavorite, myBookings, publicGuides, requestGuidePage, saveMyProfile, setFavoriteGuide, waiversFor } from '../lib/api';
+import { callName, GuideAvatar } from '../components/Guides';
 import { useAuth } from '../lib/auth';
 import { listingPath, money, niceDate } from '../lib/format';
 import { colors } from '../lib/theme';
-import type { Booking, Listing, Profile, Waiver } from '../lib/types';
+import type { Booking, Guide, Listing, Profile, Waiver } from '../lib/types';
 
 export const STATUS: Record<Booking['status'], { label: string; color: string }> = {
   requested: { label: 'Inquiry sent', color: colors.water },
@@ -68,7 +69,9 @@ export default function Account() {
           ))}
         </View>
       )}
+      {profile ? <MyGuide profile={profile} /> : null}
       {profile ? <ProfileCard profile={profile} /> : null}
+      {profile ? <GuideSignup profile={profile} /> : null}
       <View style={{ marginTop: 24, maxWidth: 200 }}><Button title="Sign out" kind="ghost" onPress={signOut} /></View>
     </Page>
   );
@@ -116,5 +119,63 @@ function Consent({ label, value, onChange }: { label: string; value: boolean; on
       <Switch value={value} onValueChange={onChange} trackColor={{ true: colors.water, false: colors.line }} />
       <Text style={{ fontSize: 15, color: colors.text, flexShrink: 1 }}>{label}</Text>
     </View>
+  );
+}
+
+// The customer's favorite guide. Their guide always shows first in lists and Plan a trip.
+function MyGuide({ profile }: { profile: Profile }) {
+  const { refresh } = useAuth();
+  const [guides, setGuides] = useState<Guide[]>([]);
+  useEffect(() => { publicGuides().then(setGuides); }, []);
+  // Picked before signing in? Keep it on the account.
+  useEffect(() => {
+    const local = localFavorite();
+    if (!profile.favorite_guide_id && local) setFavoriteGuide(local, true).then(() => refresh()).catch(() => {});
+  }, [profile.favorite_guide_id]);
+  if (profile.team_type === 'guide') return null;
+  const g = guides.find((x) => x.id === profile.favorite_guide_id);
+  return (
+    <>
+      <H2>Your guide</H2>
+      <Card style={{ maxWidth: 620, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        {g ? <GuideAvatar guide={g} size={52} /> : null}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontWeight: '800', fontSize: 16, color: colors.navy }}>{g ? g.full_name : "Haven't picked one yet"}</Text>
+          <P muted style={{ fontSize: 14 }}>{g ? 'They show first when you plan a trip.' : "Fished here before? Pick your guide. New here? We'll pick a great one for you."}</P>
+        </View>
+        <Button small kind={g ? 'ghost' : 'primary'} title={g ? 'Change' : 'Pick'} href={g ? '/guides' : '/guides'} />
+      </Card>
+      {g ? <View style={{ marginTop: 8, maxWidth: 260 }}><Button title={`Book ${callName(g.full_name)}`} href={`/guides/${g.id}?book=1`} /></View> : null}
+    </>
+  );
+}
+
+// "I'm a fishing guide": ask for a guide page; the office approves it.
+function GuideSignup({ profile }: { profile: Profile }) {
+  const { refresh } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (profile.team_type === 'guide' && (profile.role === 'partner' || profile.role === 'admin')) {
+    return <View style={{ marginTop: 18, maxWidth: 300 }}><Button title="Edit my guide page" kind="secondary" href="/guide/profile" /></View>;
+  }
+  return (
+    <>
+      <H2>Are you a fishing guide?</H2>
+      <Card style={{ maxWidth: 620, gap: 8 }}>
+        {profile.guide_requested_at ? (
+          <P>{"Thanks! The office has your request and will approve your guide page soon. You'll get a text."}</P>
+        ) : (
+          <>
+            <P>Get your own guide page with your photos and reviews, take booking requests, and keep and message your own customer list.</P>
+            {err ? <Notice tone="bad">{err}</Notice> : null}
+            <Row><Button title="Ask for a guide page" busy={busy} onPress={async () => {
+              setBusy(true); setErr('');
+              try { await requestGuidePage(); await refresh(); } catch (e) { setErr((e as Error).message); }
+              setBusy(false);
+            }} /></Row>
+          </>
+        )}
+      </Card>
+    </>
   );
 }

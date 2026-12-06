@@ -101,7 +101,7 @@ export function ViewModeSync() {
     // Only when the page changes, so flipping to Customer while still on a staff page doesn't flip straight back.
     const moved = lastPath.current !== path;
     lastPath.current = path;
-    if (moved && mode === 'customer' && (path.startsWith('/host') || path.startsWith('/guide'))) setMode('staff');
+    if (moved && mode === 'customer' && (path.startsWith('/host') || path === '/guide' || path.startsWith('/guide/'))) setMode('staff');
     if (first.current) {
       first.current = false;
       if (mode === 'staff' && path === '/') router.replace(staffHome(profile) as never);

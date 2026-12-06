@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { FeedCard, PhotoPicker } from '../components/Community';
+import { SponsorCard, useSponsors } from '../components/Guides';
 import { Button, Chip, Eyebrow, H1, Notice, P, Page, Seo } from '../components/ui';
 import { communityFeed, createPost, uploadPhotos, type FeedItem } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -17,6 +18,7 @@ export default function Community() {
   useEffect(load, [load, session]);
   const waiting = isAdmin ? (items ?? []).filter((it) => it.pending) : [];
   const shown = (items ?? []).filter((it) => !(isAdmin && it.pending));
+  const ads = useSponsors();
 
   return (
     <Page>
@@ -45,7 +47,12 @@ export default function Community() {
         <P muted>Nothing here yet. Be the first to post a photo.</P>
       ) : (
         <View style={{ gap: 14, maxWidth: 620, width: '100%', alignSelf: 'center' }}>
-          {shown.map((it) => <FeedCard key={`${it.type}-${it.id}`} item={it} me={session?.user.id} isAdmin={isAdmin} onChanged={load} />)}
+          {shown.map((it, i) => (
+            <View key={`${it.type}-${it.id}`} style={{ gap: 14 }}>
+              <FeedCard item={it} me={session?.user.id} isAdmin={isAdmin} onChanged={load} />
+              {ads.length > 0 && i % 5 === (shown.length < 3 ? shown.length - 1 : 2) ? <SponsorCard s={ads[Math.floor(i / 5) % ads.length]} /> : null}
+            </View>
+          ))}
         </View>
       )}
     </Page>

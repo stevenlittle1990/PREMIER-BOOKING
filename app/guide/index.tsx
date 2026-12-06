@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { Calendar, type DayMark } from '../../components/Calendar';
 import { Notifications } from '../../components/Notifications';
+import { BoatsPanel } from '../../components/Guides';
 import { Button, Card, Chip, Eyebrow, Field, H1, H2, Notice, P, Page, Row, Seo, Stat } from '../../components/ui';
 import { jobsFor, myTaxForm, profileById, respondJob, team, waiversFor, type JobRow } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -78,6 +79,13 @@ export default function GuideDashboard() {
         </Row>
       ) : null}
       {preview ? <Notice>{"You're seeing what they see. Only they can accept or decline their jobs."}</Notice> : null}
+      {!preview && who?.team_type === 'guide' ? (
+        <Row gap={8} style={{ marginTop: 6 }}>
+          <Button small title="My page" href={`/guides/${session.user.id}`} />
+          <Button small kind="secondary" title="Edit my page and days off" href="/guide/profile" />
+          <Button small kind="secondary" title="My customers" href="/guide/customers" />
+        </Row>
+      ) : null}
 
       {(needsProfile || needsW9) && !preview ? (
         <Card style={{ marginTop: 12, borderColor: colors.water, gap: 6 }}>
@@ -96,7 +104,7 @@ export default function GuideDashboard() {
       {!preview ? <Notifications limit={5} /> : null}
 
       <H2>Waiting on you</H2>
-      {jobs === null ? <P>Loading…</P> : waiting.length ? waiting.map((j) => <JobCard key={j.id} j={j} waivers={waivers} reload={load} canAnswer={!preview} />) : <P muted>Nothing to answer right now.</P>}
+      {jobs === null ? <P>Loading…</P> : waiting.length ? waiting.map((j) => <JobCard key={j.id} j={j} waivers={waivers} reload={load} canAnswer={!preview} me={preview ? as! : session.user.id} />) : <P muted>Nothing to answer right now.</P>}
 
       <H2>My calendar</H2>
       <Card><Calendar busy={marks} onDayPress={setDay} months={1} /></Card>
@@ -104,19 +112,19 @@ export default function GuideDashboard() {
       {day ? (
         <View style={{ gap: 10, marginTop: 8 }}>
           <Text style={{ fontWeight: '800', color: colors.navy }}>{niceDate(day)}</Text>
-          {onDay.length ? onDay.map((j) => <JobCard key={j.id} j={j} waivers={waivers} reload={load} canAnswer={!preview} />) : <P muted>No jobs this day.</P>}
+          {onDay.length ? onDay.map((j) => <JobCard key={j.id} j={j} waivers={waivers} reload={load} canAnswer={!preview} me={preview ? as! : session.user.id} />) : <P muted>No jobs this day.</P>}
         </View>
       ) : null}
 
       <H2>Coming up</H2>
-      {upcoming.length ? upcoming.map((j) => <JobCard key={j.id} j={j} waivers={waivers} reload={load} canAnswer={!preview} />) : <P muted>No confirmed jobs yet.</P>}
+      {upcoming.length ? upcoming.map((j) => <JobCard key={j.id} j={j} waivers={waivers} reload={load} canAnswer={!preview} me={preview ? as! : session.user.id} />) : <P muted>No confirmed jobs yet.</P>}
 
       {!preview ? <View style={{ marginTop: 24, maxWidth: 260 }}><Button title="Edit my profile and W-9" kind="ghost" href="/guide/onboarding" /></View> : null}
     </Page>
   );
 }
 
-function JobCard({ j, waivers, reload, canAnswer }: { j: JobRow; waivers: Waiver[]; reload: () => void; canAnswer: boolean }) {
+function JobCard({ j, waivers, reload, canAnswer, me }: { j: JobRow; waivers: Waiver[]; reload: () => void; canAnswer: boolean; me: string }) {
   const b = j.booking!;
   const l = b.listing;
   const [note, setNote] = useState('');
@@ -132,7 +140,7 @@ function JobCard({ j, waivers, reload, canAnswer }: { j: JobRow; waivers: Waiver
   return (
     <Card style={{ gap: 4, marginBottom: 10 }}>
       <Text style={{ fontWeight: '800', color: j.status === 'accepted' ? colors.good : j.status === 'declined' ? colors.bad : colors.water }}>
-        {j.status === 'accepted' ? 'You accepted' : j.status === 'declined' ? 'You declined' : `New job: ${j.job}`}
+        {j.status === 'accepted' ? 'You accepted' : j.status === 'declined' ? 'You declined' : b.guide_id === me ? 'Booking request: they asked for you' : `New job: ${j.job}`}
       </Text>
       <Text {...webData('display')} style={{ fontSize: 20, color: colors.navy }}>{l?.title ?? 'Booking'}</Text>
       <P>{`${b.start_date === b.end_date ? niceDate(b.start_date) : `${niceDate(b.start_date)} → ${niceDate(b.end_date)}`}${b.start_time ? ` · ${b.start_time}` : ''} · ${b.guests} guests`}</P>
@@ -144,6 +152,10 @@ function JobCard({ j, waivers, reload, canAnswer }: { j: JobRow; waivers: Waiver
       </Row>
       {l?.kind === 'trip' ? <P muted>{signed ? `Waivers signed: ${signed}` : 'Waiver not signed yet'}</P> : null}
       {b.notes ? <Notice>{`Guest says: ${b.notes}`}</Notice> : null}
+      {j.status === 'pending' && b.guide_id === me && (b.boats ?? 1) > 1 ? (
+        <Notice>{`${b.guests} people needs ${b.boats} boats. After you accept, pick the other guide or let the app pick one at random.`}</Notice>
+      ) : null}
+      {j.status === 'accepted' && b.guide_id === me ? <BoatsPanel booking={b} /> : null}
       {j.status === 'pending' && canAnswer ? (
         <>
           <Field label="Note to the office (optional)" value={note} onChangeText={setNote} />
