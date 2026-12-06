@@ -3,7 +3,7 @@ import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { GuideAvatar, GuideStars, sortGuides, townsOf } from '../../components/Guides';
-import { Button, Chip, Eyebrow, H1, P, Page, Seo } from '../../components/ui';
+import { Button, Chip, H1, P, Page, Seo } from '../../components/ui';
 import { localFavorite, myFishedGuides, publicGuides } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { colors, radius } from '../../lib/theme';
@@ -33,9 +33,10 @@ export default function Guides() {
     <Page>
       <Seo title="Port O'Connor fishing guides" path="/guides"
         description="Find a Port O'Connor fishing guide: see their photos, reviews and open days, and request a trip with the guide you want." />
-      <Eyebrow>Guided fishing</Eyebrow>
-      <H1>Fishing guides</H1>
-      <P muted>Tap a guide to see their page, photos and reviews, and to request a day with them.</P>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <View style={{ flexShrink: 1 }}><H1>Fishing guides</H1></View>
+        <Button small kind="secondary" title="Pick a guide for me" href="/trips/inshore-bay-fishing" />
+      </View>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 14, marginTop: 12 }}>
         <Ionicons name="search" size={18} color={colors.muted} />
@@ -77,16 +78,6 @@ export default function Guides() {
         {rows && !list.length ? <P muted>{rows.length ? 'No guides match that. Try another name or town.' : 'Guide pages are coming soon.'}</P> : null}
       </View>
 
-      <View style={{ backgroundColor: colors.shallows, borderRadius: radius + 4, padding: 16, gap: 8, marginTop: 18 }}>
-        <Text style={{ fontSize: 17, fontWeight: '800', color: colors.navy }}>Haven't fished here before?</Text>
-        <P>Tell us the day and we'll pick a great guide for you.</P>
-        <View style={{ alignSelf: 'flex-start' }}><Button title="Pick a guide for me" href="/trips/inshore-bay-fishing" /></View>
-      </View>
-      <View style={{ backgroundColor: '#fff', borderRadius: radius + 4, borderWidth: 1, borderColor: colors.line, padding: 16, gap: 8, marginTop: 12 }}>
-        <Text style={{ fontSize: 17, fontWeight: '800', color: colors.navy }}>Are you a fishing guide?</Text>
-        <P muted>Get your own page, take bookings, and keep and message your own customer list.</P>
-        <View style={{ alignSelf: 'flex-start' }}><Button title="Make my guide page" kind="secondary" href={session ? '/account?guide=1' : '/sign-in?mode=signup&guide=1&next=/account'} /></View>
-      </View>
     </Page>
   );
 }
